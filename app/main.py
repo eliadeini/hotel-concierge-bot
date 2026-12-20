@@ -58,6 +58,12 @@ _PRIVATE_ASSETS_DIR.mkdir(exist_ok=True)
 app.mount("/private-assets", StaticFiles(directory=_PRIVATE_ASSETS_DIR), name="private-assets")
 
 
+# Standalone contact page for the NorthStarAI course team ("צוות טל"),
+# linked from a QR code on the Demo Day slides. Plain static files with no
+# connection to the bot; html=True serves index.html for the folder URL.
+_TAL_TEAM_DIR = Path(__file__).parent / "ui" / "tal_team"
+app.mount("/northstarai-tal-team", StaticFiles(directory=_TAL_TEAM_DIR, html=True), name="tal-team")
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
