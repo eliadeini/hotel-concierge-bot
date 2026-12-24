@@ -6,7 +6,7 @@ from app.api.chat import (
     get_engine_factory,
     get_knowledge_source,
 )
-from app.engines.base import AIEngine, EngineResponse
+from app.engines.base import EngineResponse
 from app.main import app
 from app.models.conversation_log import ConversationLog
 from app.models.hotel_settings import AIEngineType, HotelSettings, PresentationMode
@@ -129,7 +129,7 @@ CLOSED_CONTEXT = (
 )
 
 
-class _SequencedEngine(AIEngine):
+class _SequencedEngine(FakeEngine):
     """Returns each text in `texts` in order, repeating the last one once
     exhausted — lets a test script a first draft and a corrected retry."""
 
@@ -140,9 +140,10 @@ class _SequencedEngine(AIEngine):
         self._found_in_kb = found_in_kb
         self.calls: list[dict] = []
 
-    def ask(self, system_prompt, context, question) -> EngineResponse:
+    def ask(self, system_prompt, context, question, history=()) -> EngineResponse:
         self.calls.append(
-            {"system_prompt": system_prompt, "context": context, "question": question}
+            {"system_prompt": system_prompt, "context": context, "question": question,
+             "history": list(history)}
         )
         text = self._texts.pop(0) if len(self._texts) > 1 else self._texts[0]
         return EngineResponse(text=text, found_in_kb=self._found_in_kb)

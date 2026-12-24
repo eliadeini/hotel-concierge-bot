@@ -2,13 +2,22 @@
 
 import json
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.config import settings
 from app.engines.base import EngineError, compose_system
 from app.engines.claude_engine import ClaudeAdapter
 from app.engines.openai_engine import OpenAIAdapter
+
+
+def mock_client(adapter):
+    client = MagicMock()
+    client.responses.create = AsyncMock()
+    client.messages.create = AsyncMock()
+    adapter._client = client
+    return client
 
 
 def make_openai_adapter(content: str | None, response_id: str = "resp_1"):
@@ -25,7 +34,7 @@ def make_openai_adapter(content: str | None, response_id: str = "resp_1"):
     response = SimpleNamespace(
         id=response_id, output=output, model_dump=lambda: {"provider": "openai-raw"}
     )
-    adapter._client = MagicMock()
+    mock_client(adapter)
     adapter._client.responses.create.return_value = response
     return adapter
 
@@ -35,7 +44,7 @@ def make_claude_adapter(blocks: list):
     response = SimpleNamespace(
         content=blocks, model_dump=lambda: {"provider": "claude-raw"}
     )
-    adapter._client = MagicMock()
+    mock_client(adapter)
     adapter._client.messages.create.return_value = response
     return adapter
 
@@ -71,7 +80,7 @@ def test_openai_refusal_raises():
         ],
         model_dump=lambda: {"provider": "openai-raw"},
     )
-    adapter._client = MagicMock()
+    mock_client(adapter)
     adapter._client.responses.create.return_value = response
     with pytest.raises(EngineError):
         adapter.ask("sys", "ctx", "q")
@@ -119,7 +128,7 @@ def test_openai_retries_with_search_nudge_when_not_found_and_not_searched():
         ],
         model_dump=lambda: {"provider": "openai-raw-2"},
     )
-    adapter._client = MagicMock()
+    mock_client(adapter)
     adapter._client.responses.create.side_effect = [first, second]
 
     result = adapter.ask("sys", "ctx", "q")
@@ -148,7 +157,7 @@ def test_openai_does_not_retry_when_search_already_attempted():
         ],
         model_dump=lambda: {"provider": "openai-raw"},
     )
-    adapter._client = MagicMock()
+    mock_client(adapter)
     adapter._client.responses.create.return_value = response
 
     result = adapter.ask("sys", "ctx", "q")
@@ -184,6 +193,9 @@ def test_both_adapters_return_identical_shape():
     claude_result = make_claude_adapter(
         [SimpleNamespace(type="tool_use", input={"text": "same", "found_in_kb": True})]
     ).ask("s", "c", "q")
+    assert set(openai_result.model_dump()) == {
+        "text", "found_in_kb", "out_of_scope", "raw_provider_response",
+    }
     assert openai_result.model_dump(exclude={"raw_provider_response"}) == (
         claude_result.model_dump(exclude={"raw_provider_response"})
     )
@@ -198,3 +210,31 @@ def test_compose_system_includes_context():
 def test_compose_system_handles_empty_context():
     combined = compose_system("PROMPT", "   ")
     assert "no local knowledge available" in combined
+
+
+def test_openai_retries_keep_output_and_search_caps(monkeypatch):
+    monkeypatch.setattr(settings, "ai_max_output_tokens", 1234)
+    monkeypatch.setattr(settings, "ai_max_search_calls", 1)
+    adapter = make_openai_adapter(json.dumps({"text":"reply", "found_in_kb":False}))
+    adapter.ask("sys", "context", "question")
+    assert adapter._client.responses.create.call_count == 2
+    for call in adapter._client.responses.create.call_args_list:
+        assert call.kwargs["max_output_tokens"] == 1234
+        assert call.kwargs["max_tool_calls"] == 1
+
+
+@pytest.mark.parametrize("adapter_type", [OpenAIAdapter, ClaudeAdapter])
+def test_client_is_reused_per_key(adapter_type):
+    first = adapter_type(api_key="key-a")._client
+    assert adapter_type(api_key="key-a")._client is first
+    assert adapter_type(api_key="key-b")._client is not first
+    assert first.max_retries == 0
+
+
+def test_claude_uses_configured_output_cap(monkeypatch):
+    monkeypatch.setattr(settings, "ai_max_output_tokens", 1234)
+    adapter = make_claude_adapter([
+        SimpleNamespace(type="tool_use", input={"text":"reply", "found_in_kb":True}),
+    ])
+    adapter.ask("sys", "context", "question")
+    assert adapter._client.messages.create.call_args.kwargs["max_tokens"] == 1234

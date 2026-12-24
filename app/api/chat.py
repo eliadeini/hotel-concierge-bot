@@ -2,17 +2,22 @@ import json
 import logging
 import re
 import secrets
+from collections.abc import Sequence
 from datetime import date, datetime, timezone
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.ai_limits import ChatLimitExceeded, limit_message, reserve_chat, web_visitor_key
+from app.conversation_memory import load_history, remember_turn
 from app.db import get_db
 from app.engines import factory
-from app.engines.base import EngineResponse
+from app.engines.base import AIEngine, ChatTurn, EngineResponse
 from app.engines.factory import UnknownHotelError
+from app.guardrails import MAX_QUESTION_LENGTH, guard_reply, review_reply
 from app.knowledge.base import KnowledgeSource
 from app.knowledge.hotel_skill import read_hotel_skill
 from app.knowledge.markdown_source import MarkdownFileSource
@@ -50,7 +55,10 @@ def get_engine_factory():
 class ChatRequest(BaseModel):
     hotel_id: str = Field(min_length=1)
     region: str = Field(min_length=1)
-    question: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
+    # From a previous ChatResponse, to continue that conversation; omit to
+    # start a new one.
+    session_id: UUID | None = None
 
 
 class ChatResponse(BaseModel):
@@ -61,6 +69,9 @@ class ChatResponse(BaseModel):
     # Lets the caller submit a UserNote (like/dislike/free-text) against
     # this specific exchange later — see app/user_notes.py.
     conversation_id: int
+    # Send back with the next question to continue the conversation — see
+    # app/conversation_memory.py.
+    session_id: UUID
 
 
 # --- Closed-business safety net (backs up system-prompt rule 9) -----------
@@ -138,6 +149,7 @@ def _guard_against_closed_business(
     question: str,
     result: EngineResponse,
     hotel_id: str,
+    history: Sequence[ChatTurn] = (),
 ) -> EngineResponse:
     """Deterministic safety net behind system-prompt rule 9: the prompt asks
     the model to never recommend a business the knowledge base marks
@@ -160,7 +172,9 @@ def _guard_against_closed_business(
         leaked, hotel_id, engine.provider_name,
     )
     corrected_prompt = system_prompt + _CLOSED_BUSINESS_CORRECTION.format(name=leaked)
-    result = engine.ask(system_prompt=corrected_prompt, context=context, question=question)
+    result = engine.ask(
+        system_prompt=corrected_prompt, context=context, question=question, history=history
+    )
 
     leaked_again = _find_closed_mention(result.text, patterns)
     if leaked_again is None:
@@ -180,20 +194,52 @@ def answer_question(
     context: str,
     db: Session,
     engine_factory,
+    session_key: str | None = None,
+    visitor_key: str | None = None,
 ) -> tuple[EngineResponse, int]:
     """Core chat logic — shared by the /chat endpoint, the WhatsApp webhook
     handlers, and the browser demo (app/ui/routes.py). Callers build
     `context` themselves (a single region's knowledge for /chat, merged
     multi-tag knowledge for WhatsApp/demo — see
     app/messaging/inbound.py::gather_context) so this function doesn't need
-    to know how context was gathered. `region` is stored on the log entry
-    only. Raises UnknownHotelError for an unknown hotel_id. Returns the
-    engine's response alongside the new ConversationLog row's id."""
-    engine = engine_factory(hotel_id, db)
+    to know how context was gathered. `session_key` identifies the
+    conversation whose earlier turns the model should see; without one the
+    question is answered on its own. `region` is stored on the log entry
+    only. Returns the engine's response alongside the new ConversationLog
+    row's id.
 
+    Raises UnknownHotelError for an unknown hotel_id, before any quota is
+    used, and HTTPException 429/503 with a message for the visitor when a
+    limit in app/ai_limits.py is reached."""
+    engine = engine_factory(hotel_id, db)
+    try:
+        with reserve_chat(db.get_bind(), hotel_id, visitor_key or session_key or "internal"):
+            return _answer_question(
+                hotel_id, region, question, context, db, engine, session_key
+            )
+    except ChatLimitExceeded as exc:
+        logger.warning("Chat request for hotel_id=%s refused: %s", hotel_id, exc.detail)
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=limit_message(question, exc),
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from None
+
+
+def _answer_question(
+    hotel_id: str,
+    region: str,
+    question: str,
+    context: str,
+    db: Session,
+    engine: AIEngine,
+    session_key: str | None = None,
+) -> tuple[EngineResponse, int]:
+    """answer_question() once capacity has been reserved."""
     hotel = db.query(HotelSettings).filter_by(hotel_id=hotel_id).one_or_none()
     presentation_mode = hotel.presentation_mode if hotel else PresentationMode.website
-    system_prompt = build_system_prompt(presentation_mode)
+    base_prompt = build_system_prompt(presentation_mode)
+    system_prompt = base_prompt
     # hotel_skill_path is generic per-tenant tone/greeting content, not
     # inherently hotel-specific — the public website tenant has its own skill
     # file too (app/knowledge/hotel_skills/nahariya-guide.md), written to
@@ -207,15 +253,18 @@ def answer_question(
     if skill:
         system_prompt = f"{system_prompt}\n\n<hotel_instructions>\n{skill}\n</hotel_instructions>"
 
+    history = load_history(db, hotel_id, session_key) if session_key else []
+
     # Only emitted when LOG_LEVEL=DEBUG (see app/config.py) — the exact
     # request sent to the AI engine, for prompt-tuning/debugging. Never
     # returned in any API response.
     logger.debug(
         "AI request hotel_id=%s\n--- system_prompt ---\n%s\n--- context ---\n%s\n"
-        "--- question ---\n%s",
+        "--- history ---\n%s\n--- question ---\n%s",
         hotel_id,
         system_prompt,
         context,
+        history,
         question,
     )
 
@@ -223,10 +272,15 @@ def answer_question(
         system_prompt=system_prompt,
         context=context,
         question=question,
+        history=history,
     )
     result = _guard_against_closed_business(
-        engine, system_prompt, context, question, result, hotel_id
+        engine, system_prompt, context, question, result, hotel_id, history
     )
+    guarded = guard_reply(result, question, base_prompt, hotel_id)
+    if guarded is result:  # a fixed decline needs no review
+        guarded = review_reply(engine, result, question, hotel_id)
+    result = guarded
 
     # Anonymous log: question, answer, found_in_kb — no guest identifiers.
     conversation = ConversationLog(
@@ -238,6 +292,9 @@ def answer_question(
         ai_engine=engine.provider_name,
     )
     db.add(conversation)
+    if session_key:
+        db.flush()  # populates conversation.id
+        remember_turn(db, hotel_id, session_key, conversation)
     db.commit()
     return result, conversation.id
 
@@ -245,20 +302,33 @@ def answer_question(
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     req: ChatRequest,
+    request: Request,
     db: Session = Depends(get_db),
     source: KnowledgeSource = Depends(get_knowledge_source),
     engine_factory=Depends(get_engine_factory),
 ) -> ChatResponse:
     context = source.get_context(req.hotel_id, req.region)
+    session_id = req.session_id or uuid4()
     try:
         result, conversation_id = answer_question(
-            req.hotel_id, req.region, req.question, context, db, engine_factory
+            req.hotel_id,
+            req.region,
+            req.question,
+            context,
+            db,
+            engine_factory,
+            session_key=str(session_id),
+            # Use the server-resolved peer, never arbitrary X-Forwarded-For.
+            visitor_key=web_visitor_key(request.client.host if request.client else None),
         )
     except UnknownHotelError:
         raise HTTPException(status_code=404, detail="Unknown hotel_id")
 
     return ChatResponse(
-        text=result.text, found_in_kb=result.found_in_kb, conversation_id=conversation_id
+        text=result.text,
+        found_in_kb=result.found_in_kb,
+        conversation_id=conversation_id,
+        session_id=session_id,
     )
 
 

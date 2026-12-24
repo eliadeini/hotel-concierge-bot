@@ -1,4 +1,6 @@
 from app.models.conversation_log import ConversationLog
+from app.models.ai_usage import AIRequestLease, AIUsageCounter
+from app.models.conversation_turn import ConversationTurn
 from app.models.guest_session import GuestFlowState, GuestSession, TripType
 from app.models.hotel_contact import HotelContact
 from app.models.hotel_messaging_settings import HotelMessagingSettings, MessagingProviderType
@@ -9,8 +11,11 @@ from app.models.message_rate_limit import MessageRateLimitCounter, RateLimitScop
 from app.models.user_note import UserNote, UserNoteSentiment, UserNoteStatus
 
 __all__ = [
+    "AIRequestLease",
+    "AIUsageCounter",
     "AIEngineType",
     "ConversationLog",
+    "ConversationTurn",
     "GuestFlowState",
     "GuestSession",
     "HotelContact",

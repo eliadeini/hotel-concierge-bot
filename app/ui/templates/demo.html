@@ -313,7 +313,7 @@
 
   <div id="input-bar">
     <label for="question" class="visually-hidden">הקלד/י הודעה</label>
-    <textarea id="question" rows="1" placeholder="הקלד/י הודעה..." dir="auto"></textarea>
+    <textarea id="question" maxlength="1000" rows="1" placeholder="הקלד/י הודעה..." dir="auto"></textarea>
     <button id="send" aria-label="שלח הודעה" title="שלח">➤</button>
   </div>
 </main>
@@ -330,6 +330,11 @@
   const chat = document.getElementById("chat");
   const questionInput = document.getElementById("question");
   const sendButton = document.getElementById("send");
+
+  // Conversation memory: the server returns a random id with each answer,
+  // sent back with the next question. Kept only in this variable (no cookie
+  // or storage), so reloading the page starts a new conversation.
+  let sessionId = null;
 
   function scrollToBottom() {
     chat.scrollTop = chat.scrollHeight;
@@ -519,16 +524,22 @@
       const response = await fetch("/demo/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: question }),
+        body: JSON.stringify({ question: question, session_id: sessionId }),
       });
 
       typingRow.remove();
 
       if (!response.ok) {
-        const errRow = appendBubble("שגיאה: לא הצלחתי לקבל תשובה כרגע.", "in");
+        // Retry-After marks a usage-limit refusal, whose detail is written for
+        // the visitor. Any other error's detail is technical.
+        const limit = response.headers.has("Retry-After")
+          ? await response.json().catch(() => null)
+          : null;
+        const errRow = appendBubble((limit && limit.detail) || "שגיאה: לא הצלחתי לקבל תשובה כרגע.", "in");
         appendMeta(errRow, false);
       } else {
         const data = await response.json();
+        sessionId = data.session_id;
         const answerRow = appendBubble(data.text, "in");
         appendMeta(answerRow, data.found_in_kb);
         appendNoteActions(answerRow, data.conversation_id);

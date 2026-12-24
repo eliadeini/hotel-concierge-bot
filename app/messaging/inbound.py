@@ -5,9 +5,12 @@ request down to an InboundMessage.
 
 import logging
 
+from fastapi import HTTPException
+
 from sqlalchemy.orm import Session
 
 from app.api.chat import answer_question
+from app.conversation_memory import whatsapp_session_key
 from app.db import SessionLocal
 from app.engines import factory as engine_factory
 from app.knowledge.markdown_source import MarkdownFileSource
@@ -141,8 +144,21 @@ async def process_inbound_message(hotel_id: str, from_number: str, question: str
             # conversation_id: anchor for a future WhatsApp note trigger
             # (see app/user_notes.py) — unused here for now.
             result, conversation_id = answer_question(
-                hotel_id, region_label, question, context, db, engine_factory.get_engine
+                hotel_id,
+                region_label,
+                question,
+                context,
+                db,
+                engine_factory.get_engine,
+                session_key=whatsapp_session_key(hotel_id, from_number),
+                visitor_key=f"whatsapp:{whatsapp_session_key(hotel_id, from_number)}",
             )
+        except HTTPException as exc:
+            if exc.status_code not in (429, 503):
+                raise
+            provider = messaging_factory.get_messaging_provider(hotel_id, db)
+            await provider.send_message(from_number, exc.detail)
+            return
         except engine_factory.UnknownHotelError:
             return
 
