@@ -530,7 +530,12 @@
       typingRow.remove();
 
       if (!response.ok) {
-        const errRow = appendBubble("שגיאה: לא הצלחתי לקבל תשובה כרגע.", "in");
+        // Retry-After marks a usage-limit refusal, whose detail is written for
+        // the visitor. Any other error's detail is technical.
+        const limit = response.headers.has("Retry-After")
+          ? await response.json().catch(() => null)
+          : null;
+        const errRow = appendBubble((limit && limit.detail) || "שגיאה: לא הצלחתי לקבל תשובה כרגע.", "in");
         appendMeta(errRow, false);
       } else {
         const data = await response.json();

@@ -1,11 +1,14 @@
 import json
 import re
 from collections.abc import Sequence
+from functools import lru_cache
 
 import ftfy
-from openai import OpenAI
+from openai import APITimeoutError, AsyncOpenAI
 
+from app.ai_cost import record_call, record_unknown_call
 from app.config import settings
+from app.engines.deadline import run_with_deadline
 from app.engines.base import (
     CLASSIFICATION_PROPERTIES,
     REVIEW_PROMPT,
@@ -118,12 +121,48 @@ _SEARCH_NUDGE = (
 )
 
 
+@lru_cache(maxsize=32)
+def _shared_client(api_key: str, base_url: str | None):
+    """One client per key and process: building one takes over 100 ms, and
+    reuse keeps the connection open between calls. Safe to share because all
+    provider I/O runs on the single loop in app/engines/deadline.py."""
+    return AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0)
+
+
 class OpenAIAdapter(AIEngine):
     provider_name = "openai"
 
-    def __init__(self, api_key: str, model: str | None = None):
-        self._client = OpenAI(api_key=api_key)
+    def __init__(self, api_key: str, model: str | None = None, *, base_url: str | None = None):
+        self._client = _shared_client(api_key, base_url)
         self._model = model or settings.openai_model
+
+    def _create(self, *, timeout: float, **kwargs):
+        try:
+            response = run_with_deadline(
+                lambda: self._client.responses.create(timeout=timeout, **kwargs), timeout
+            )
+        except (TimeoutError, APITimeoutError):
+            record_unknown_call()
+            raise
+        self._record_cost(response)
+        return response
+
+    def _record_cost(self, response) -> None:
+        usage = getattr(response, "usage", None)
+        if usage is None:
+            record_unknown_call()
+            return
+        details = usage.input_tokens_details
+        cached = getattr(details, "cached_tokens", 0) or 0
+        written = getattr(details, "cache_write_tokens", 0) or 0
+        record_call(
+            self._model,
+            uncached_input=max(0, usage.input_tokens - cached - written),
+            cached_input=cached,
+            cache_write=written,
+            output=usage.output_tokens,
+            searches=sum(item.type == "web_search_call" for item in response.output),
+        )
 
     def ask(
         self,
@@ -132,13 +171,16 @@ class OpenAIAdapter(AIEngine):
         question: str,
         history: Sequence[ChatTurn] = (),
     ) -> EngineResponse:
-        response = self._client.responses.create(
+        response = self._create(
+            timeout=settings.ai_call_timeout_seconds,
             model=self._model,
             input=[
                 {"role": "system", "content": compose_system(system_prompt, context)},
                 *compose_messages(question, history),
             ],
             tools=_TOOLS,
+            max_output_tokens=settings.ai_max_output_tokens,
+            max_tool_calls=settings.ai_max_search_calls,
             text=_TEXT_FORMAT,
         )
         data, searched = self._parse(response)
@@ -148,11 +190,14 @@ class OpenAIAdapter(AIEngine):
         # reply.
         is_request = data.get("message_type", "request") == "request"
         if not data["found_in_kb"] and not searched and is_request:
-            response = self._client.responses.create(
+            response = self._create(
+                timeout=settings.ai_call_timeout_seconds,
                 model=self._model,
                 previous_response_id=response.id,
                 input=[{"role": "user", "content": _SEARCH_NUDGE}],
                 tools=_TOOLS,
+                max_output_tokens=settings.ai_max_output_tokens,
+                max_tool_calls=settings.ai_max_search_calls,
                 text=_TEXT_FORMAT,
             )
             data, _ = self._parse(response)
@@ -165,9 +210,12 @@ class OpenAIAdapter(AIEngine):
         )
 
     def review(self, reply: str) -> ReplyReview:
-        client = self._client.with_options(timeout=REVIEW_TIMEOUT_SECONDS, max_retries=0)
-        response = client.responses.create(
+        response = self._create(
+            timeout=REVIEW_TIMEOUT_SECONDS,
             model=self._model,
+            # Includes hidden reasoning tokens. Reaching the cap would fail the
+            # review, and a failed review lets the reply through.
+            max_output_tokens=2048,
             input=[
                 {"role": "system", "content": REVIEW_PROMPT},
                 {"role": "user", "content": reply},

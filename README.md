@@ -153,6 +153,71 @@ against the real OpenAI model; it needs `OPENAI_API_KEY` and costs a little.
   off-topic request. A second model call then screens each reply for offensive
   content (if that call fails, the reply is sent unreviewed). The closed-business check is in `app/api/chat.py`.
 
+## Paid-request limits and emergency handling
+
+Every paid chat request reserves capacity in SQLite before contacting an AI
+provider. Counters and active-request leases are shared by all workers and
+survive restarts. Failed requests consume their daily reservation; a broken
+quota database blocks paid calls. Browser visitors are grouped by the
+server-resolved client IP (IPv6 by /64 network), across tenants and session
+IDs. Requests for an unknown hotel use no quota. Raw IPs are not
+stored in the quota tables. Untrusted `X-Forwarded-For` headers are not read by
+application code; keep uvicorn's trusted proxy configuration restricted to
+the local Apache proxy.
+
+Defaults (all configurable through environment variables):
+
+| Setting | Default |
+| --- | --- |
+| `CHAT_PER_VISITOR_PER_MINUTE` | 10 |
+| `CHAT_PER_VISITOR_PER_DAY` | 40 |
+| `CHAT_PER_HOTEL_PER_DAY` | 500 |
+| `CHAT_GLOBAL_PER_DAY` | 2000 |
+| `AI_MONTHLY_BUDGET_USD` | 100 |
+| `BUDGET_ALERT_PERCENT` | 80 |
+| `CHAT_MAX_CONCURRENT` | 4 |
+| `AI_CALL_TIMEOUT_SECONDS` | 30 |
+| `AI_MAX_OUTPUT_TOKENS` | 4096 |
+| `AI_MAX_SEARCH_CALLS` | 2 per OpenAI answer call |
+
+The monthly budget covers all hotels and both providers, per calendar month
+(UTC). The app prices every AI call from its reported tokens and web searches
+(`app/ai_cost.py`) and refuses new questions once the budget could be passed.
+Up to $0.15 is held back per question in progress. Timed-out calls and crashed
+workers are charged a cautious estimate. Update the price table there when
+changing models or when prices change; an unlisted model is charged at a high
+rate. Tax, and use of the same API key outside this app, are not counted, so
+also set a limit in the provider's own console.
+
+The app emails `BUDGET_ALERT_EMAIL` once a month when spending passes
+`BUDGET_ALERT_PERCENT` of the budget (`app/budget_alert.py`). It stays off until
+that address, `SMTP_USER` and `SMTP_PASSWORD` are set; Gmail needs an app
+password. A failed email is logged and retried after a later question. Send
+yourself a test with `python -m app.budget_alert`.
+
+Quota responses use HTTP 429, and
+capacity/database failures use HTTP 503, with `Retry-After`. Their `detail` is
+shown to the visitor on the web pages and WhatsApp: a short explanation in
+Hebrew or English plus the emergency numbers. Active leases
+are released on success or failure and expire after a crashed worker. Old
+counter windows are pruned during later successful admissions. Automatic
+provider retries are disabled. There can be at most four answer calls and
+one review call per admitted question.
+
+Emergency replies are written by the configured model under prompt rule 11,
+which asks it to begin with the relevant Israeli emergency number and direct
+the visitor to call now and follow the dispatcher's instructions. They use
+the same admission limits, reply checks, chat log, conversation memory and
+integer `conversation_id` as other replies. There is no keyword-based
+emergency override or fixed replacement text. WhatsApp retains its existing
+onboarding/chat routing. The chat cannot dispatch help.
+
+Both providers use cancellable asynchronous I/O behind the synchronous
+engine interface. Each provider call has a total deadline, including a
+10-second deadline for content review. Review failure remains fail-open.
+At startup, schema creation is serialized in SQLite so concurrent uvicorn
+workers can safely upgrade an existing database.
+
 ## Guest notes
 
 Guests chatting via the browser UI (`app/ui/templates/demo.html`,

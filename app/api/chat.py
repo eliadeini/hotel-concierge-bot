@@ -6,15 +6,16 @@ from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.ai_limits import ChatLimitExceeded, limit_message, reserve_chat, web_visitor_key
 from app.conversation_memory import load_history, remember_turn
 from app.db import get_db
 from app.engines import factory
-from app.engines.base import ChatTurn, EngineResponse
+from app.engines.base import AIEngine, ChatTurn, EngineResponse
 from app.engines.factory import UnknownHotelError
 from app.guardrails import MAX_QUESTION_LENGTH, guard_reply, review_reply
 from app.knowledge.base import KnowledgeSource
@@ -194,6 +195,7 @@ def answer_question(
     db: Session,
     engine_factory,
     session_key: str | None = None,
+    visitor_key: str | None = None,
 ) -> tuple[EngineResponse, int]:
     """Core chat logic — shared by the /chat endpoint, the WhatsApp webhook
     handlers, and the browser demo (app/ui/routes.py). Callers build
@@ -203,10 +205,37 @@ def answer_question(
     to know how context was gathered. `session_key` identifies the
     conversation whose earlier turns the model should see; without one the
     question is answered on its own. `region` is stored on the log entry
-    only. Raises UnknownHotelError for an unknown hotel_id. Returns the
-    engine's response alongside the new ConversationLog row's id."""
-    engine = engine_factory(hotel_id, db)
+    only. Returns the engine's response alongside the new ConversationLog
+    row's id.
 
+    Raises UnknownHotelError for an unknown hotel_id, before any quota is
+    used, and HTTPException 429/503 with a message for the visitor when a
+    limit in app/ai_limits.py is reached."""
+    engine = engine_factory(hotel_id, db)
+    try:
+        with reserve_chat(db.get_bind(), hotel_id, visitor_key or session_key or "internal"):
+            return _answer_question(
+                hotel_id, region, question, context, db, engine, session_key
+            )
+    except ChatLimitExceeded as exc:
+        logger.warning("Chat request for hotel_id=%s refused: %s", hotel_id, exc.detail)
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=limit_message(question, exc),
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from None
+
+
+def _answer_question(
+    hotel_id: str,
+    region: str,
+    question: str,
+    context: str,
+    db: Session,
+    engine: AIEngine,
+    session_key: str | None = None,
+) -> tuple[EngineResponse, int]:
+    """answer_question() once capacity has been reserved."""
     hotel = db.query(HotelSettings).filter_by(hotel_id=hotel_id).one_or_none()
     presentation_mode = hotel.presentation_mode if hotel else PresentationMode.website
     base_prompt = build_system_prompt(presentation_mode)
@@ -273,6 +302,7 @@ def answer_question(
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     req: ChatRequest,
+    request: Request,
     db: Session = Depends(get_db),
     source: KnowledgeSource = Depends(get_knowledge_source),
     engine_factory=Depends(get_engine_factory),
@@ -288,6 +318,8 @@ def chat(
             db,
             engine_factory,
             session_key=str(session_id),
+            # Use the server-resolved peer, never arbitrary X-Forwarded-For.
+            visitor_key=web_visitor_key(request.client.host if request.client else None),
         )
     except UnknownHotelError:
         raise HTTPException(status_code=404, detail="Unknown hotel_id")

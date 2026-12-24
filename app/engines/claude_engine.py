@@ -1,8 +1,11 @@
 from collections.abc import Sequence
+from functools import lru_cache
 
 import anthropic
 
+from app.ai_cost import record_call, record_unknown_call
 from app.config import settings
+from app.engines.deadline import run_with_deadline
 from app.engines.base import (
     CLASSIFICATION_PROPERTIES,
     REVIEW_PROMPT,
@@ -50,12 +53,44 @@ _REVIEW_TOOL = {
 }
 
 
+@lru_cache(maxsize=32)
+def _shared_client(api_key: str, base_url: str | None):
+    """One client per key and process: building one takes over 100 ms, and
+    reuse keeps the connection open between calls. Safe to share because all
+    provider I/O runs on the single loop in app/engines/deadline.py."""
+    return anthropic.AsyncAnthropic(api_key=api_key, base_url=base_url, max_retries=0)
+
+
 class ClaudeAdapter(AIEngine):
     provider_name = "claude"
 
-    def __init__(self, api_key: str, model: str | None = None):
-        self._client = anthropic.Anthropic(api_key=api_key)
+    def __init__(self, api_key: str, model: str | None = None, *, base_url: str | None = None):
+        self._client = _shared_client(api_key, base_url)
         self._model = model or settings.claude_model
+
+    def _create(self, *, timeout: float, **kwargs):
+        try:
+            response = run_with_deadline(
+                lambda: self._client.messages.create(timeout=timeout, **kwargs), timeout
+            )
+        except (TimeoutError, anthropic.APITimeoutError):
+            record_unknown_call()
+            raise
+        self._record_cost(response)
+        return response
+
+    def _record_cost(self, response) -> None:
+        usage = getattr(response, "usage", None)
+        if usage is None:
+            record_unknown_call()
+            return
+        record_call(
+            self._model,
+            uncached_input=usage.input_tokens,
+            cached_input=usage.cache_read_input_tokens or 0,
+            cache_write=usage.cache_creation_input_tokens or 0,
+            output=usage.output_tokens,
+        )
 
     def ask(
         self,
@@ -64,9 +99,10 @@ class ClaudeAdapter(AIEngine):
         question: str,
         history: Sequence[ChatTurn] = (),
     ) -> EngineResponse:
-        response = self._client.messages.create(
+        response = self._create(
+            timeout=settings.ai_call_timeout_seconds,
             model=self._model,
-            max_tokens=4096,
+            max_tokens=settings.ai_max_output_tokens,
             system=compose_system(system_prompt, context),
             messages=compose_messages(question, history),
             tools=[_REPLY_TOOL],
@@ -86,8 +122,8 @@ class ClaudeAdapter(AIEngine):
         )
 
     def review(self, reply: str) -> ReplyReview:
-        client = self._client.with_options(timeout=REVIEW_TIMEOUT_SECONDS, max_retries=0)
-        response = client.messages.create(
+        response = self._create(
+            timeout=REVIEW_TIMEOUT_SECONDS,
             model=self._model,
             max_tokens=300,
             system=REVIEW_PROMPT,

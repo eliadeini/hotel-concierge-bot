@@ -6,6 +6,7 @@ from cryptography.fernet import Fernet
 os.environ["MASTER_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 os.environ["DATABASE_URL"] = "sqlite://"  # in-memory
 os.environ["ADMIN_TOKEN"] = "test-admin-token"
+os.environ["BUDGET_ALERT_EMAIL"] = ""  # never send real email from tests
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

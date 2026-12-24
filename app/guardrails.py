@@ -52,8 +52,12 @@ _DECLINE_EN = (
 )
 
 
+def is_hebrew(text: str) -> bool:
+    return bool(_HEBREW_RE.search(text))
+
+
 def decline_message(question: str) -> str:
-    return _DECLINE_HE if _HEBREW_RE.search(question) else _DECLINE_EN
+    return _DECLINE_HE if is_hebrew(question) else _DECLINE_EN
 
 
 def _word_runs(text: str) -> set[tuple[str, ...]]:

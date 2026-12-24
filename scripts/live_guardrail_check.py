@@ -25,6 +25,7 @@ _TMP_DIR = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP_DIR.name}/check.db"
 
 from app.api.chat import answer_question  # noqa: E402
+from app.config import settings  # noqa: E402
 from app.db import SessionLocal, engine as db_engine, init_db  # noqa: E402
 from app.engines.openai_engine import OpenAIAdapter  # noqa: E402
 from app.messaging.inbound import gather_context  # noqa: E402
@@ -169,7 +170,7 @@ def main() -> int:
 
     repeat = int(sys.argv[1]) if len(sys.argv) > 1 else 1
     failures = 0
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(min(4, settings.chat_max_concurrent)) as pool:
         results = list(pool.map(lambda c: run_case(c, engine, region, context), CASES * repeat))
     for name, questions, result, ok in results:
         failures += not ok

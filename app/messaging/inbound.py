@@ -5,6 +5,8 @@ request down to an InboundMessage.
 
 import logging
 
+from fastapi import HTTPException
+
 from sqlalchemy.orm import Session
 
 from app.api.chat import answer_question
@@ -149,7 +151,14 @@ async def process_inbound_message(hotel_id: str, from_number: str, question: str
                 db,
                 engine_factory.get_engine,
                 session_key=whatsapp_session_key(hotel_id, from_number),
+                visitor_key=f"whatsapp:{whatsapp_session_key(hotel_id, from_number)}",
             )
+        except HTTPException as exc:
+            if exc.status_code not in (429, 503):
+                raise
+            provider = messaging_factory.get_messaging_provider(hotel_id, db)
+            await provider.send_message(from_number, exc.detail)
+            return
         except engine_factory.UnknownHotelError:
             return
 

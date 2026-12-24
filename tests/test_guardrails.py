@@ -133,8 +133,8 @@ def test_clean_or_unreviewable_reply_is_sent(client, outcome):
 
 def test_openai_review():
     adapter = make_openai_adapter(json.dumps({"reason": "slur", "offensive": True}))
-    adapter._client.with_options.return_value = adapter._client
     assert adapter.review("some reply").offensive is True
+    assert adapter._client.responses.create.call_args.kwargs["timeout"] == 10
     messages = adapter._client.responses.create.call_args.kwargs["input"]
     assert messages[-1] == {"role": "user", "content": "some reply"}
 
@@ -143,5 +143,5 @@ def test_claude_review():
     adapter = make_claude_adapter(
         [SimpleNamespace(type="tool_use", input={"reason": "fine", "offensive": False})]
     )
-    adapter._client.with_options.return_value = adapter._client
     assert adapter.review("some reply").offensive is False
+    assert adapter._client.messages.create.call_args.kwargs["timeout"] == 10

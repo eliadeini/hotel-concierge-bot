@@ -11,11 +11,12 @@ import html
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
+from app.ai_limits import web_visitor_key
 from app.api.chat import ChatResponse, answer_question
 from app.config import UIMode, settings
 from app.db import get_db
@@ -138,7 +139,7 @@ def _render_website_page(
     )
 
 
-def _ask(hotel_id: str, req: DemoAskRequest, db: Session) -> ChatResponse:
+def _ask(hotel_id: str, req: DemoAskRequest, db: Session, request: Request) -> ChatResponse:
     """Shared by both browser ask endpoints below — hotel lookup,
     gather_context, answer_question, mirroring
     app.messaging.inbound.process_inbound_message's sequence but stopping
@@ -167,6 +168,7 @@ def _ask(hotel_id: str, req: DemoAskRequest, db: Session) -> ChatResponse:
             db,
             engine_factory.get_engine,
             session_key=str(session_id),
+            visitor_key=web_visitor_key(request.client.host if request.client else None),
         )
     except engine_factory.UnknownHotelError:
         raise HTTPException(status_code=404, detail="Unknown hotel_id")
@@ -212,7 +214,7 @@ def nahariya_chatbot_page(lang: str = "he") -> str:
         page_title=content["page_title"],
         site_name=content["site_name"],
         tagline=content["tagline"],
-        bg_image_url="/static/Nahariya-bg.jpg",
+        bg_image_url="/static/Nahariya-bg.png",
         logo_html=f'<img src="/static/logo.png" alt="{logo_alt}" class="site-logo">',
         ask_url="/chatbot/nahariya/ask",
         lang=lang,
@@ -348,18 +350,18 @@ def index_page() -> RedirectResponse:
 
 
 @router.post("/demo/ask", response_model=ChatResponse)
-def demo_ask(req: DemoAskRequest, db: Session = Depends(get_db)) -> ChatResponse:
-    return _ask(DEMO_HOTEL_ID, req, db)
+def demo_ask(req: DemoAskRequest, request: Request, db: Session = Depends(get_db)) -> ChatResponse:
+    return _ask(DEMO_HOTEL_ID, req, db, request)
 
 
 @router.post("/chatbot/nahariya/ask", response_model=ChatResponse)
-def nahariya_chatbot_ask(req: DemoAskRequest, db: Session = Depends(get_db)) -> ChatResponse:
-    return _ask(NAHARIYA_GUIDE_HOTEL_ID, req, db)
+def nahariya_chatbot_ask(req: DemoAskRequest, request: Request, db: Session = Depends(get_db)) -> ChatResponse:
+    return _ask(NAHARIYA_GUIDE_HOTEL_ID, req, db, request)
 
 
 @router.post("/chatbot/{location}/{slug}/ask", response_model=ChatResponse)
 def hotel_web_page_ask(
-    location: str, slug: str, req: DemoAskRequest, db: Session = Depends(get_db)
+    location: str, slug: str, req: DemoAskRequest, request: Request, db: Session = Depends(get_db)
 ) -> ChatResponse:
     """Same lookup/404 rules as GET hotel_web_page above, then the usual
     _ask() with that row's own hotel_id."""
@@ -369,7 +371,7 @@ def hotel_web_page_ask(
     hotel = db.query(HotelSettings).filter_by(id=row.hotel_settings_id).one_or_none()
     if hotel is None or hotel.is_test:
         raise HTTPException(status_code=404, detail="Unknown hotel page")
-    return _ask(hotel.hotel_id, req, db)
+    return _ask(hotel.hotel_id, req, db, request)
 
 
 @router.post("/notes")
