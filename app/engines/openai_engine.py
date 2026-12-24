@@ -1,11 +1,24 @@
 import json
 import re
+from collections.abc import Sequence
 
 import ftfy
 from openai import OpenAI
 
 from app.config import settings
-from app.engines.base import AIEngine, EngineError, EngineResponse, compose_system
+from app.engines.base import (
+    CLASSIFICATION_PROPERTIES,
+    REVIEW_PROMPT,
+    REVIEW_SCHEMA,
+    REVIEW_TIMEOUT_SECONDS,
+    AIEngine,
+    ChatTurn,
+    EngineError,
+    EngineResponse,
+    ReplyReview,
+    compose_messages,
+    compose_system,
+)
 
 # OpenAI's web_search tool appends "utm_source=openai" to every citation URL
 # it returns — an OpenAI-added tracking param, not something the guest's
@@ -43,6 +56,7 @@ _TEXT_FORMAT = {
         "schema": {
             "type": "object",
             "properties": {
+                **CLASSIFICATION_PROPERTIES,
                 "text": {
                     "type": "string",
                     "description": (
@@ -62,9 +76,18 @@ _TEXT_FORMAT = {
                     ),
                 },
             },
-            "required": ["text", "found_in_kb"],
+            "required": [*CLASSIFICATION_PROPERTIES, "text", "found_in_kb"],
             "additionalProperties": False,
         },
+    },
+}
+
+_REVIEW_FORMAT = {
+    "format": {
+        "type": "json_schema",
+        "name": "review_result",
+        "strict": True,
+        "schema": REVIEW_SCHEMA,
     },
 }
 
@@ -90,7 +113,7 @@ _SEARCH_NUDGE = (
     "instructions: actually call web_search now and try to find a real, "
     "current answer before falling back to a general answer. This message "
     "is in English, but your reply must still be in the same language as "
-    "the user's original question (per rule 1) — do not switch to English "
+    "the guest's most recent question (per rule 1) — do not switch to English "
     "just because this instruction is in English."
 )
 
@@ -102,19 +125,29 @@ class OpenAIAdapter(AIEngine):
         self._client = OpenAI(api_key=api_key)
         self._model = model or settings.openai_model
 
-    def ask(self, system_prompt: str, context: str, question: str) -> EngineResponse:
+    def ask(
+        self,
+        system_prompt: str,
+        context: str,
+        question: str,
+        history: Sequence[ChatTurn] = (),
+    ) -> EngineResponse:
         response = self._client.responses.create(
             model=self._model,
             input=[
                 {"role": "system", "content": compose_system(system_prompt, context)},
-                {"role": "user", "content": question},
+                *compose_messages(question, history),
             ],
             tools=_TOOLS,
             text=_TEXT_FORMAT,
         )
         data, searched = self._parse(response)
 
-        if not data["found_in_kb"] and not searched:
+        # Only real requests are worth searching for: nudging a declined
+        # message, a "thank you", or an emergency only delays and muddles the
+        # reply.
+        is_request = data.get("message_type", "request") == "request"
+        if not data["found_in_kb"] and not searched and is_request:
             response = self._client.responses.create(
                 model=self._model,
                 previous_response_id=response.id,
@@ -127,8 +160,22 @@ class OpenAIAdapter(AIEngine):
         return EngineResponse(
             text=_clean_reply_text(str(data["text"])),
             found_in_kb=bool(data["found_in_kb"]),
+            out_of_scope=data.get("message_type") == "out_of_scope",
             raw_provider_response=response.model_dump(),
         )
+
+    def review(self, reply: str) -> ReplyReview:
+        client = self._client.with_options(timeout=REVIEW_TIMEOUT_SECONDS, max_retries=0)
+        response = client.responses.create(
+            model=self._model,
+            input=[
+                {"role": "system", "content": REVIEW_PROMPT},
+                {"role": "user", "content": reply},
+            ],
+            text=_REVIEW_FORMAT,
+        )
+        data, _ = self._parse(response)
+        return ReplyReview.model_validate(data)
 
     @staticmethod
     def _parse(response) -> tuple[dict, bool]:

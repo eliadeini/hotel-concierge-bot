@@ -146,7 +146,7 @@ resulting content change yourself.
 ## What this deliberately does NOT do
 - No `GuestSession`/scripted-onboarding-flow routing (`app/messaging/flow.py`) — every message goes straight to the AI-engine path. There's no "guest checked in via WhatsApp" concept for a browser page.
 - `/demo` and `/chatbot/nahariya` still hit their own hardcoded tenant constants (`DEMO_HOTEL_ID`, `NAHARIYA_GUIDE_HOTEL_ID`) on purpose — they're the fixed/original front ends, not meant to become DB-driven. Generic, data-driven hotels use `/chatbot/{location}/{slug}` instead (see above), not a `?hotel_id=`-style query param on these fixed paths.
-- No multi-turn memory — neither endpoint nor the real WhatsApp path passes prior conversation turns into `engine.ask()` today, so no page invents memory the real bot doesn't have.
+- No persistent identity — the pages remember a conversation only until reload. Each `/ask` response returns a random `session_id`, which the page keeps in a JS variable (no cookie/storage) and sends with the next question; see `app/conversation_memory.py`.
 - No auth beyond "runs locally" on any of these pages — not intended to be exposed publicly as-is. The `/notes` endpoint matches this same trust level. (The admin endpoints that configure `HotelWebPage` rows *are* token-protected — see `app/api/chat.py`.)
 
 ## Extending it

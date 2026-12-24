@@ -1,5 +1,11 @@
 # Hotel Concierge Bot
 
+> **From hotel concierge to public guide:** this project was originally
+> designed with a hotel owner and receptionist as a concierge for hotel
+> guests. It has since been adapted into **Window to the North**, a public AI
+> guide to the Nahariya area, which is what runs today. The repository keeps
+> its original name.
+
 A concierge chat bot: answers questions by combining LLM general knowledge
 with local Markdown "skills" files, returns a structured `found_in_kb`
 flag, and logs conversations anonymously. Providers (OpenAI / Claude),
@@ -100,6 +106,10 @@ Dumplings" at U Fleků — that cannot come from general knowledge:
 Unit tests use fake engines and fake knowledge sources — no API keys, no disk,
 no network.
 
+`python -m scripts.live_guardrail_check` runs real conversations and attack
+attempts (memory, off-topic requests, prompt injection, offensive content)
+against the real OpenAI model; it needs `OPENAI_API_KEY` and costs a little.
+
 ## Structure
 
 - `app/engines/` — `AIEngine` interface + OpenAI/Claude adapters + factory
@@ -129,6 +139,19 @@ no network.
   `hotel_messaging_settings`, `hotel_web_page`, `message_rate_limit_counter`,
   `guest_session`, `user_note` (see `app/models/README.md`)
 - `app/security/crypto.py` — Fernet encryption; master key from env only
+
+## Conversation memory and guardrails
+
+- **Memory** (`app/conversation_memory.py`): every answer returns a random
+  `session_id`; send it with the next question and the model sees up to the
+  last 6 turns from the past 2 hours. WhatsApp uses a keyed hash of the phone
+  number instead.
+- **Guardrails**: prompt rules 11-14 (`app/prompts.py`) keep the bot on topic,
+  ignore instructions embedded in messages or web pages, and rule out invented
+  bookings. `app/guardrails.py` backs them up in code: a question length
+  limit, plus replacing replies that quote the system prompt or answer an
+  off-topic request. A second model call then screens each reply for offensive
+  content (if that call fails, the reply is sent unreviewed). The closed-business check is in `app/api/chat.py`.
 
 ## Guest notes
 

@@ -11,7 +11,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import Base, SessionLocal, engine, init_db  # noqa: E402
-from app.engines.base import AIEngine, EngineResponse  # noqa: E402
+from app.engines.base import AIEngine, EngineResponse, ReplyReview  # noqa: E402
 from app.knowledge.base import KnowledgeSource  # noqa: E402
 from app.main import app  # noqa: E402
 from app.messaging.base import MessagingProvider  # noqa: E402
@@ -26,15 +26,19 @@ class FakeEngine(AIEngine):
         self._found_in_kb = found_in_kb
         self.calls: list[dict] = []
 
-    def ask(self, system_prompt: str, context: str, question: str) -> EngineResponse:
+    def ask(self, system_prompt, context, question, history=()) -> EngineResponse:
         self.calls.append(
-            {"system_prompt": system_prompt, "context": context, "question": question}
+            {"system_prompt": system_prompt, "context": context, "question": question,
+             "history": list(history)}
         )
         return EngineResponse(
             text=f"echo: {question}",
             found_in_kb=self._found_in_kb,
             raw_provider_response={"debug": "must-never-leak"},
         )
+
+    def review(self, reply: str) -> ReplyReview:
+        return ReplyReview(offensive=False)
 
 
 class FakeKnowledgeSource(KnowledgeSource):

@@ -12,7 +12,10 @@ changes.
 - **`base.py`** — the `AIEngine` interface (`ask()`), the shared
   `EngineResponse` model (`text`, `found_in_kb`, `raw_provider_response`),
   and `compose_system()`, which merges the fixed system prompt with the
-  knowledge-base context identically for every provider.
+  knowledge-base context identically for every provider. `ask()` also takes
+  `history` (earlier turns of the conversation), which `compose_messages()`
+  turns into user/assistant messages. `review()` is a second call that checks
+  a finished reply for offensive content.
 - **`openai_engine.py`** — `OpenAIAdapter`. Uses OpenAI's `json_schema`
   structured output to force `text`/`found_in_kb` back in a fixed shape.
 - **`claude_engine.py`** — `ClaudeAdapter`. Uses Claude's forced tool use

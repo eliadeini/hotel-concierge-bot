@@ -311,7 +311,7 @@
 
   <div id="input-bar">
     <label for="question" class="visually-hidden">__QUESTION_LABEL__</label>
-    <textarea id="question" rows="1" placeholder="__PLACEHOLDER__" dir="auto"></textarea>
+    <textarea id="question" maxlength="1000" rows="1" placeholder="__PLACEHOLDER__" dir="auto"></textarea>
     <button id="send" aria-label="__SEND_ARIA_LABEL__" title="__SEND_TITLE__">➤</button>
   </div>
 </main>
@@ -328,6 +328,11 @@
   const chat = document.getElementById("chat");
   const questionInput = document.getElementById("question");
   const sendButton = document.getElementById("send");
+
+  // Conversation memory: the server returns a random id with each answer,
+  // sent back with the next question. Kept only in this variable (no cookie
+  // or storage), so reloading the page starts a new conversation.
+  let sessionId = null;
 
   function scrollToBottom() {
     chat.scrollTop = chat.scrollHeight;
@@ -517,7 +522,7 @@
       const response = await fetch("__ASK_URL__", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: question }),
+        body: JSON.stringify({ question: question, session_id: sessionId }),
       });
 
       typingRow.remove();
@@ -527,6 +532,7 @@
         appendMeta(errRow, false);
       } else {
         const data = await response.json();
+        sessionId = data.session_id;
         const answerRow = appendBubble(data.text, "in");
         appendMeta(answerRow, data.found_in_kb);
         appendNoteActions(answerRow, data.conversation_id);

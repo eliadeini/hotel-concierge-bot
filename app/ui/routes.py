@@ -9,6 +9,7 @@ message would get. See README.md in this folder for why this exists.
 
 import html
 from pathlib import Path
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -19,6 +20,7 @@ from app.api.chat import ChatResponse, answer_question
 from app.config import UIMode, settings
 from app.db import get_db
 from app.engines import factory as engine_factory
+from app.guardrails import MAX_QUESTION_LENGTH
 from app.messaging.inbound import gather_context
 from app.models.hotel_settings import HotelSettings
 from app.models.hotel_web_page import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, HotelWebPage, pick_language
@@ -65,7 +67,9 @@ _ABOUT_PHOTO_URL = "/private-assets/about-photo.jpeg"
 
 
 class DemoAskRequest(BaseModel):
-    question: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
+    # From the previous reply, to continue that conversation.
+    session_id: UUID | None = None
 
 
 class NoteRequest(BaseModel):
@@ -134,7 +138,7 @@ def _render_website_page(
     )
 
 
-def _ask(hotel_id: str, question: str, db: Session) -> ChatResponse:
+def _ask(hotel_id: str, req: DemoAskRequest, db: Session) -> ChatResponse:
     """Shared by both browser ask endpoints below — hotel lookup,
     gather_context, answer_question, mirroring
     app.messaging.inbound.process_inbound_message's sequence but stopping
@@ -153,15 +157,25 @@ def _ask(hotel_id: str, question: str, db: Session) -> ChatResponse:
         )
 
     region_label, context = gather_context(hotel)
+    session_id = req.session_id or uuid4()
     try:
         result, conversation_id = answer_question(
-            hotel_id, region_label, question, context, db, engine_factory.get_engine
+            hotel_id,
+            region_label,
+            req.question,
+            context,
+            db,
+            engine_factory.get_engine,
+            session_key=str(session_id),
         )
     except engine_factory.UnknownHotelError:
         raise HTTPException(status_code=404, detail="Unknown hotel_id")
 
     return ChatResponse(
-        text=result.text, found_in_kb=result.found_in_kb, conversation_id=conversation_id
+        text=result.text,
+        found_in_kb=result.found_in_kb,
+        conversation_id=conversation_id,
+        session_id=session_id,
     )
 
 
@@ -335,12 +349,12 @@ def index_page() -> RedirectResponse:
 
 @router.post("/demo/ask", response_model=ChatResponse)
 def demo_ask(req: DemoAskRequest, db: Session = Depends(get_db)) -> ChatResponse:
-    return _ask(DEMO_HOTEL_ID, req.question, db)
+    return _ask(DEMO_HOTEL_ID, req, db)
 
 
 @router.post("/chatbot/nahariya/ask", response_model=ChatResponse)
 def nahariya_chatbot_ask(req: DemoAskRequest, db: Session = Depends(get_db)) -> ChatResponse:
-    return _ask(NAHARIYA_GUIDE_HOTEL_ID, req.question, db)
+    return _ask(NAHARIYA_GUIDE_HOTEL_ID, req, db)
 
 
 @router.post("/chatbot/{location}/{slug}/ask", response_model=ChatResponse)
@@ -355,7 +369,7 @@ def hotel_web_page_ask(
     hotel = db.query(HotelSettings).filter_by(id=row.hotel_settings_id).one_or_none()
     if hotel is None or hotel.is_test:
         raise HTTPException(status_code=404, detail="Unknown hotel page")
-    return _ask(hotel.hotel_id, req.question, db)
+    return _ask(hotel.hotel_id, req, db)
 
 
 @router.post("/notes")
