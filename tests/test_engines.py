@@ -194,7 +194,8 @@ def test_both_adapters_return_identical_shape():
         [SimpleNamespace(type="tool_use", input={"text": "same", "found_in_kb": True})]
     ).ask("s", "c", "q")
     assert set(openai_result.model_dump()) == {
-        "text", "found_in_kb", "out_of_scope", "raw_provider_response",
+        "text", "found_in_kb", "out_of_scope", "guest_recommendations",
+        "raw_provider_response",
     }
     assert openai_result.model_dump(exclude={"raw_provider_response"}) == (
         claude_result.model_dump(exclude={"raw_provider_response"})

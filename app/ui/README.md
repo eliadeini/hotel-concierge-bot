@@ -137,7 +137,8 @@ Each bot reply gets a 👍/👎 pair (fires immediately, no text required) and a
 "leave a note" link (opens an inline textarea) — see `appendNoteActions()`/
 `openNoteBox()` in either template's `<script>`. Both post to `POST /notes`
 with the `conversation_id` from that reply's `/ask` response, handled by
-`app/user_notes.py::submit_user_note()`. No guest auth — same trust level as
+`app/user_notes.py::submit_user_note()`. A written note is then checked in
+the background for recommended places (`app/recommendations.py`). No guest auth — same trust level as
 the chat endpoints themselves. Review them via `GET /admin/notes` (see root
 `README.md`'s "Guest notes" section and `app/models/README.md`'s
 `user_note.py` entry) — there's no self-service editing yet, you apply any

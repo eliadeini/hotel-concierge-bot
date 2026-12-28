@@ -8,6 +8,7 @@ from app.models.hotel_region_tag import HotelRegionTag
 from app.models.hotel_settings import AIEngineType, HotelSettings
 from app.models.hotel_web_page import HotelWebPage
 from app.models.message_rate_limit import MessageRateLimitCounter, RateLimitScope
+from app.models.recommendation import Recommendation, RecommendationStatus
 from app.models.user_note import UserNote, UserNoteSentiment, UserNoteStatus
 
 __all__ = [
@@ -26,6 +27,8 @@ __all__ = [
     "MessageRateLimitCounter",
     "MessagingProviderType",
     "RateLimitScope",
+    "Recommendation",
+    "RecommendationStatus",
     "TripType",
     "UserNote",
     "UserNoteSentiment",

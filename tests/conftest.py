@@ -41,6 +41,9 @@ class FakeEngine(AIEngine):
     def review(self, reply: str) -> ReplyReview:
         return ReplyReview(offensive=False)
 
+    def extract_recommendations(self, note, question, answer):
+        return []
+
 
 class FakeKnowledgeSource(KnowledgeSource):
     """Returns a fixed in-memory string — no disk access."""

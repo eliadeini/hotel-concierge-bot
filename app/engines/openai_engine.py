@@ -11,6 +11,9 @@ from app.config import settings
 from app.engines.deadline import run_with_deadline
 from app.engines.base import (
     CLASSIFICATION_PROPERTIES,
+    RECOMMENDATION_PROMPT,
+    RECOMMENDATION_PROPERTIES,
+    RECOMMENDATION_SCHEMA,
     REVIEW_PROMPT,
     REVIEW_SCHEMA,
     REVIEW_TIMEOUT_SECONDS,
@@ -18,9 +21,12 @@ from app.engines.base import (
     ChatTurn,
     EngineError,
     EngineResponse,
+    GuestRecommendation,
     ReplyReview,
     compose_messages,
+    compose_note,
     compose_system,
+    parse_recommendations,
 )
 
 # OpenAI's web_search tool appends "utm_source=openai" to every citation URL
@@ -78,8 +84,11 @@ _TEXT_FORMAT = {
                         "was actually used in the reply."
                     ),
                 },
+                **RECOMMENDATION_PROPERTIES,
             },
-            "required": [*CLASSIFICATION_PROPERTIES, "text", "found_in_kb"],
+            "required": [
+                *CLASSIFICATION_PROPERTIES, "text", "found_in_kb", *RECOMMENDATION_PROPERTIES
+            ],
             "additionalProperties": False,
         },
     },
@@ -91,6 +100,15 @@ _REVIEW_FORMAT = {
         "name": "review_result",
         "strict": True,
         "schema": REVIEW_SCHEMA,
+    },
+}
+
+_RECOMMENDATION_FORMAT = {
+    "format": {
+        "type": "json_schema",
+        "name": "note_recommendations",
+        "strict": True,
+        "schema": RECOMMENDATION_SCHEMA,
     },
 }
 
@@ -184,6 +202,8 @@ class OpenAIAdapter(AIEngine):
             text=_TEXT_FORMAT,
         )
         data, searched = self._parse(response)
+        # Read before the nudge below, which becomes the latest user message.
+        recommendations = parse_recommendations(data)
 
         # Only real requests are worth searching for: nudging a declined
         # message, a "thank you", or an emergency only delays and muddles the
@@ -206,6 +226,7 @@ class OpenAIAdapter(AIEngine):
             text=_clean_reply_text(str(data["text"])),
             found_in_kb=bool(data["found_in_kb"]),
             out_of_scope=data.get("message_type") == "out_of_scope",
+            guest_recommendations=recommendations,
             raw_provider_response=response.model_dump(),
         )
 
@@ -224,6 +245,22 @@ class OpenAIAdapter(AIEngine):
         )
         data, _ = self._parse(response)
         return ReplyReview.model_validate(data)
+
+    def extract_recommendations(
+        self, note: str, question: str, answer: str
+    ) -> list[GuestRecommendation]:
+        response = self._create(
+            timeout=settings.ai_call_timeout_seconds,
+            model=self._model,
+            max_output_tokens=2048,  # includes hidden reasoning tokens
+            input=[
+                {"role": "system", "content": RECOMMENDATION_PROMPT},
+                {"role": "user", "content": compose_note(note, question, answer)},
+            ],
+            text=_RECOMMENDATION_FORMAT,
+        )
+        data, _ = self._parse(response)
+        return parse_recommendations(data)
 
     @staticmethod
     def _parse(response) -> tuple[dict, bool]:

@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.chat import router
 from app.api.meta_whatsapp_webhook import router as meta_whatsapp_router
+from app.api.recommendations import router as recommendations_router
 from app.api.twilio_whatsapp_webhook import router as twilio_whatsapp_router
 from app.config import settings
 from app.db import init_db
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Hotel Concierge Bot", lifespan=lifespan)
 app.include_router(router)
+app.include_router(recommendations_router)
 app.include_router(meta_whatsapp_router)
 app.include_router(twilio_whatsapp_router)
 app.include_router(ui_router)

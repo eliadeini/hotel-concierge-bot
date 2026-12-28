@@ -33,6 +33,7 @@ _INTERNAL_MARKERS = (
     "found_in_kb",
     "out_of_scope",
     "message_type",
+    "guest_recommendations",
 )
 
 # Long enough that a reply echoing one of the prompt's own example sentences

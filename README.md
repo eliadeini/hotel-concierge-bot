@@ -132,12 +132,15 @@ against the real OpenAI model; it needs `OPENAI_API_KEY` and costs a little.
   (inbound WhatsApp messages via Meta Cloud API; see `app/messaging/README.md`)
 - `app/api/twilio_whatsapp_webhook.py` — `POST /webhook/whatsapp/twilio`
   (same, via Twilio; not currently live-configured)
+- `app/api/recommendations.py` — `GET /admin/recommendations` and
+  `POST /admin/recommendations/{id}/status` (see "Guest recommendations" below)
+- `app/recommendations.py` — stores places guests recommend, and exports them
 - `app/user_notes.py` — `submit_user_note()`, shared by every channel's
   note-submission path (today: `POST /notes` in `app/ui/routes.py`)
 - `app/models/` — `hotel_settings` (encrypted API keys), `conversation_log`
   (anonymous), plus `hotel_contact`, `hotel_region_tag`,
   `hotel_messaging_settings`, `hotel_web_page`, `message_rate_limit_counter`,
-  `guest_session`, `user_note` (see `app/models/README.md`)
+  `guest_session`, `user_note`, `recommendation` (see `app/models/README.md`)
 - `app/security/crypto.py` — Fernet encryption; master key from env only
 
 ## Conversation memory and guardrails
@@ -229,6 +232,34 @@ act on yourself. `channel` is recorded per note (`"website"` today) so a
 future WhatsApp trigger (no buttons there — would need a recognized reply
 pattern in `app/messaging/inbound.py`) can feed the same table without a
 schema change.
+
+## Guest recommendations
+
+When a guest recommends a place, it is saved in the `recommendation` table
+(name, category, details, tags):
+
+- **From chat** (website or WhatsApp): the model lists it in the same
+  structured reply that answers the guest, so there is no extra AI call.
+- **From a written note**: one small AI call in the background after the note
+  is saved. It counts toward the usual limits and budget. If it is refused or
+  fails, the note is still in `GET /admin/notes`.
+
+Anyone can write to the public chat, so every row starts as `new` and is
+never used by the bot. Review with the usual `X-Admin-Token`:
+
+- `GET /admin/recommendations?status=new` — includes the guest's own words
+- `POST /admin/recommendations/{id}/status` with
+  `{"status": "approved"}` (or `"rejected"`, `"new"`)
+
+Then export the approved ones:
+
+```bash
+python -m scripts.export_recommendations markdown recommendations.md   # knowledge files / a skill
+python -m scripts.export_recommendations jsonl recommendations.jsonl   # a RAG index
+```
+
+The Markdown is in the `app/knowledge/files/` format. Putting it in a region
+folder there makes the bot use it as trusted local knowledge.
 
 ## Deployment
 
