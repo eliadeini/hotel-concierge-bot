@@ -30,6 +30,7 @@ from app.models.hotel_settings import AIEngineType, HotelSettings, PresentationM
 from app.models.hotel_web_page import SUPPORTED_LANGUAGES, HotelWebPage
 from app.models.user_note import UserNote, UserNoteStatus
 from app.prompts import build_system_prompt
+from app.recommendations import store_recommendations
 from app.security.crypto import encrypt_key
 
 
@@ -292,9 +293,11 @@ def _answer_question(
         ai_engine=engine.provider_name,
     )
     db.add(conversation)
+    db.flush()  # populates conversation.id
     if session_key:
-        db.flush()  # populates conversation.id
         remember_turn(db, hotel_id, session_key, conversation)
+    if not result.out_of_scope:
+        store_recommendations(db, conversation, result.guest_recommendations)
     db.commit()
     return result, conversation.id
 

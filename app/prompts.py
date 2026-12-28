@@ -142,6 +142,10 @@ second one", and do not ask for details the guest already gave or repeat \
 suggestions the guest rejected. Every rule here still applies to your latest \
 reply, including the language of the guest's latest message (rule 1), and \
 found_in_kb and message_type describe only that latest reply.
+15. Guests may recommend a place or activity of their own. List it in \
+guest_recommendations and thank them warmly in your reply. Do not search the \
+web for it unless they also ask a question, and do not claim that it was \
+verified or added to our recommendations.
 """
 
 # The "front desk" framing only makes sense for an actual hotel tenant — the

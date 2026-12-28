@@ -15,7 +15,10 @@ changes.
   knowledge-base context identically for every provider. `ask()` also takes
   `history` (earlier turns of the conversation), which `compose_messages()`
   turns into user/assistant messages. `review()` is a second call that checks
-  a finished reply for offensive content.
+  a finished reply for offensive content. Each reply also lists what the
+  guest recommended (`guest_recommendations`), and
+  `extract_recommendations()` does the same for a written note — see
+  `app/recommendations.py`.
 - **`deadline.py`** — `run_with_deadline()`, the total time limit around every
   provider call. All calls run on one background event loop, so each adapter
   reuses one client per API key.
@@ -28,8 +31,8 @@ changes.
   This is the *only* place that decides which adapter to instantiate.
 
 ## Adding a new provider
-1. Create `<provider>_engine.py` with a class implementing `AIEngine.ask()`
-   and returning `EngineResponse`.
+1. Create `<provider>_engine.py` with a class implementing `AIEngine`
+   (`ask()`, `review()`, `extract_recommendations()`).
 2. Add the new value to `AIEngineType` in `app/models/hotel_settings.py`.
 3. Wire it into `factory.get_engine()`.
 

@@ -8,6 +8,9 @@ from app.config import settings
 from app.engines.deadline import run_with_deadline
 from app.engines.base import (
     CLASSIFICATION_PROPERTIES,
+    RECOMMENDATION_PROMPT,
+    RECOMMENDATION_PROPERTIES,
+    RECOMMENDATION_SCHEMA,
     REVIEW_PROMPT,
     REVIEW_SCHEMA,
     REVIEW_TIMEOUT_SECONDS,
@@ -15,9 +18,12 @@ from app.engines.base import (
     ChatTurn,
     EngineError,
     EngineResponse,
+    GuestRecommendation,
     ReplyReview,
     compose_messages,
+    compose_note,
     compose_system,
+    parse_recommendations,
 )
 
 # Forced tool use gives the same guaranteed structured output as OpenAI's
@@ -40,8 +46,11 @@ _REPLY_TOOL = {
                     "was actually used in the reply."
                 ),
             },
+            **RECOMMENDATION_PROPERTIES,
         },
-        "required": [*CLASSIFICATION_PROPERTIES, "text", "found_in_kb"],
+        "required": [
+            *CLASSIFICATION_PROPERTIES, "text", "found_in_kb", *RECOMMENDATION_PROPERTIES
+        ],
         "additionalProperties": False,
     },
 }
@@ -50,6 +59,12 @@ _REVIEW_TOOL = {
     "name": "review_result",
     "description": "Deliver the review of the reply.",
     "input_schema": REVIEW_SCHEMA,
+}
+
+_RECOMMENDATION_TOOL = {
+    "name": "note_recommendations",
+    "description": "Deliver the recommendations found in the note.",
+    "input_schema": RECOMMENDATION_SCHEMA,
 }
 
 
@@ -118,6 +133,7 @@ class ClaudeAdapter(AIEngine):
             text=str(data["text"]),
             found_in_kb=bool(data["found_in_kb"]),
             out_of_scope=data.get("message_type") == "out_of_scope",
+            guest_recommendations=parse_recommendations(data),
             raw_provider_response=response.model_dump(),
         )
 
@@ -138,3 +154,23 @@ class ClaudeAdapter(AIEngine):
         if data is None:
             raise EngineError("Claude did not return the review tool call")
         return ReplyReview.model_validate(data)
+
+    def extract_recommendations(
+        self, note: str, question: str, answer: str
+    ) -> list[GuestRecommendation]:
+        response = self._create(
+            timeout=settings.ai_call_timeout_seconds,
+            model=self._model,
+            max_tokens=2048,
+            system=RECOMMENDATION_PROMPT,
+            messages=[{"role": "user", "content": compose_note(note, question, answer)}],
+            tools=[_RECOMMENDATION_TOOL],
+            tool_choice={"type": "tool", "name": "note_recommendations"},
+        )
+        data = next(
+            (block.input for block in response.content if block.type == "tool_use"),
+            None,
+        )
+        if data is None:
+            raise EngineError("Claude did not return the recommendations tool call")
+        return parse_recommendations(data)

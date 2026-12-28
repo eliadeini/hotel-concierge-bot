@@ -11,7 +11,7 @@ import html
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
@@ -26,6 +26,7 @@ from app.messaging.inbound import gather_context
 from app.models.hotel_settings import HotelSettings
 from app.models.hotel_web_page import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, HotelWebPage, pick_language
 from app.models.user_note import UserNoteSentiment
+from app.recommendations import collect_from_note
 from app.ui.strings import ABOUT_STRINGS, NAHARIYA_STRINGS, UI_STRINGS
 from app.user_notes import submit_user_note
 
@@ -375,7 +376,12 @@ def hotel_web_page_ask(
 
 
 @router.post("/notes")
-def submit_note(req: NoteRequest, db: Session = Depends(get_db)) -> dict:
+def submit_note(
+    req: NoteRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> dict:
     """Guest reaction (like/dislike and/or free text) to a specific
     exchange — shared by the demo and website chat UIs. Not tenant-scoped:
     conversation_id already identifies which hotel the note belongs to.
@@ -386,4 +392,7 @@ def submit_note(req: NoteRequest, db: Session = Depends(get_db)) -> dict:
         )
     except ValueError:
         raise HTTPException(status_code=404, detail="Unknown conversation_id")
+    if note.message:
+        visitor_key = web_visitor_key(request.client.host if request.client else None)
+        background_tasks.add_task(collect_from_note, note.id, visitor_key)
     return {"id": note.id}
