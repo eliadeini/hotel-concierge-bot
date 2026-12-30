@@ -30,7 +30,12 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hotel Concierge Bot", lifespan=lifespan)
+app = FastAPI(
+    title="Hotel Concierge Bot",
+    lifespan=lifespan,
+    # No schema also means no /docs and /redoc.
+    openapi_url="/openapi.json" if settings.enable_docs else None,
+)
 app.include_router(router)
 app.include_router(recommendations_router)
 app.include_router(meta_whatsapp_router)

@@ -18,7 +18,7 @@ from app.main import app
 from app.messaging import inbound
 from app.models import AIEngineType, AIRequestLease, AIUsageCounter, HotelSettings
 from app.ui import routes as ui_routes
-from tests.conftest import FakeEngine, FakeKnowledgeSource, FakeMessagingProvider
+from tests.conftest import ADMIN_HEADERS, FakeEngine, FakeKnowledgeSource, FakeMessagingProvider
 
 
 @pytest.fixture
@@ -34,9 +34,9 @@ def test_public_ip_limit_survives_new_session_hotel_and_spoofed_header(client, m
     fake = FakeEngine()
     app.dependency_overrides[get_knowledge_source] = lambda: FakeKnowledgeSource()
     app.dependency_overrides[get_engine_factory] = lambda: (lambda *args: fake)
-    first = client.post("/chat", json={"hotel_id":"h1", "region":"r", "question":"hi"})
+    first = client.post("/chat", headers=ADMIN_HEADERS, json={"hotel_id":"h1", "region":"r", "question":"hi"})
     assert first.status_code == 200
-    second = client.post("/chat", headers={"X-Forwarded-For": "203.0.113.55"}, json={
+    second = client.post("/chat", headers={**ADMIN_HEADERS, "X-Forwarded-For": "203.0.113.55"}, json={
         "hotel_id":"h2", "region":"r", "question":"again", "session_id":str(uuid4()),
     })
     assert second.status_code == 429
@@ -53,7 +53,7 @@ def test_website_and_api_share_ip_quota(client, db, monkeypatch):
     app.dependency_overrides[get_knowledge_source] = lambda: FakeKnowledgeSource()
     app.dependency_overrides[get_engine_factory] = lambda: (lambda *args: fake)
     assert client.post("/chatbot/nahariya/ask", json={"question":"hi"}).status_code == 200
-    assert client.post("/chat", json={"hotel_id":"h2", "region":"r", "question":"hi"}).status_code == 429
+    assert client.post("/chat", headers=ADMIN_HEADERS, json={"hotel_id":"h2", "region":"r", "question":"hi"}).status_code == 429
     assert len(fake.calls) == 1
 
 
@@ -66,11 +66,11 @@ def test_quota_database_failure_blocks_paid_work(client, monkeypatch):
         raise OperationalError("fixture", {}, Exception("unavailable"))
 
     monkeypatch.setattr(ai_limits, "_reserve", broken)
-    response = client.post("/chat", json={"hotel_id":"h1", "region":"r", "question":"hi"})
+    response = client.post("/chat", headers=ADMIN_HEADERS, json={"hotel_id":"h1", "region":"r", "question":"hi"})
     assert response.status_code == 503
     assert not fake.calls
     # Emergency questions use the original chat path and the same admission limits.
-    emergency = client.post("/chat", json={
+    emergency = client.post("/chat", headers=ADMIN_HEADERS, json={
         "hotel_id":"h1", "region":"r", "question":"אבא שלי לא נושם",
     })
     assert emergency.status_code == 503
@@ -99,10 +99,10 @@ def test_emergency_uses_existing_global_budget(client, monkeypatch):
     app.dependency_overrides[get_knowledge_source] = lambda: FakeKnowledgeSource()
     app.dependency_overrides[get_engine_factory] = lambda: (lambda *args: fake)
     body = {"hotel_id":"h1", "region":"r", "question":"hello"}
-    assert client.post("/chat", json=body).status_code == 200
-    assert client.post("/chat", json=body).status_code == 429
+    assert client.post("/chat", headers=ADMIN_HEADERS, json=body).status_code == 200
+    assert client.post("/chat", headers=ADMIN_HEADERS, json=body).status_code == 429
     body["question"] = "There is a fire in my building"
-    emergency = client.post("/chat", json=body)
+    emergency = client.post("/chat", headers=ADMIN_HEADERS, json=body)
     assert emergency.status_code == 429
     assert len(fake.calls) == 1
 
@@ -183,7 +183,7 @@ def test_unknown_hotel_uses_no_quota(client, db):
     app.dependency_overrides[get_knowledge_source] = lambda: FakeKnowledgeSource()
     for index in range(3):
         body = {"hotel_id": f"missing-{index}", "region": "r", "question": "hi"}
-        assert client.post("/chat", json=body).status_code == 404
+        assert client.post("/chat", headers=ADMIN_HEADERS, json=body).status_code == 404
     assert list(db.scalars(select(AIUsageCounter.scope_key))) == [ai_limits.LOCK_KEY]
 
 
@@ -222,8 +222,8 @@ def test_refusal_is_in_guest_language_with_emergency_numbers(
     app.dependency_overrides[get_engine_factory] = lambda: (lambda *args: fake)
     body = {"hotel_id": "h1", "region": "r", "question": question}
     for _ in range(limit):
-        assert client.post("/chat", json=body).status_code == 200
-    response = client.post("/chat", json=body)
+        assert client.post("/chat", headers=ADMIN_HEADERS, json=body).status_code == 200
+    response = client.post("/chat", headers=ADMIN_HEADERS, json=body)
     assert response.status_code == status
     assert "Retry-After" in response.headers  # the web pages rely on this marker
     detail = response.json()["detail"]

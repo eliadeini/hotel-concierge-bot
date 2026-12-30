@@ -16,12 +16,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
-from app.ai_limits import web_visitor_key
+from app.ai_limits import ChatLimitExceeded, reserve_note, web_visitor_key
 from app.api.chat import ChatResponse, answer_question
 from app.config import UIMode, settings
 from app.db import get_db
 from app.engines import factory as engine_factory
-from app.guardrails import MAX_QUESTION_LENGTH
+from app.guardrails import MAX_NOTE_LENGTH, MAX_QUESTION_LENGTH
 from app.messaging.inbound import gather_context
 from app.models.hotel_settings import HotelSettings
 from app.models.hotel_web_page import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, HotelWebPage, pick_language
@@ -76,7 +76,7 @@ class DemoAskRequest(BaseModel):
 
 class NoteRequest(BaseModel):
     conversation_id: int
-    message: str | None = None
+    message: str | None = Field(default=None, max_length=MAX_NOTE_LENGTH)
     sentiment: UserNoteSentiment | None = None
 
     @model_validator(mode="after")
@@ -386,6 +386,15 @@ def submit_note(
     exchange — shared by the demo and website chat UIs. Not tenant-scoped:
     conversation_id already identifies which hotel the note belongs to.
     See app/user_notes.py."""
+    visitor_key = web_visitor_key(request.client.host if request.client else None)
+    try:
+        reserve_note(db.get_bind(), visitor_key)
+    except ChatLimitExceeded as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.detail,
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from None
     try:
         note = submit_user_note(
             req.conversation_id, "website", db, message=req.message, sentiment=req.sentiment
@@ -393,6 +402,5 @@ def submit_note(
     except ValueError:
         raise HTTPException(status_code=404, detail="Unknown conversation_id")
     if note.message:
-        visitor_key = web_visitor_key(request.client.host if request.client else None)
         background_tasks.add_task(collect_from_note, note.id, visitor_key)
     return {"id": note.id}

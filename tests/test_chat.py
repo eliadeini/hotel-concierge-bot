@@ -11,7 +11,7 @@ from app.main import app
 from app.models.conversation_log import ConversationLog
 from app.models.hotel_settings import AIEngineType, HotelSettings, PresentationMode
 from app.security.crypto import encrypt_key
-from tests.conftest import FakeEngine, FakeKnowledgeSource
+from tests.conftest import ADMIN_HEADERS, FakeEngine, FakeKnowledgeSource
 
 
 def override_with_fakes(found_in_kb=True, context="fake knowledge context"):
@@ -39,6 +39,7 @@ def test_chat_happy_path(client):
     override_with_fakes(found_in_kb=True)
     response = client.post(
         "/chat",
+        headers=ADMIN_HEADERS,
         json={"hotel_id": "h1", "region": "nahariya", "question": "Where to eat?"},
     )
     assert response.status_code == 200
@@ -51,7 +52,7 @@ def test_chat_happy_path(client):
 def test_chat_never_leaks_raw_provider_response(client):
     override_with_fakes()
     response = client.post(
-        "/chat", json={"hotel_id": "h1", "region": "nahariya", "question": "hi"}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "nahariya", "question": "hi"}
     )
     assert "raw_provider_response" not in response.json()
     assert "must-never-leak" not in response.text
@@ -60,7 +61,7 @@ def test_chat_never_leaks_raw_provider_response(client):
 def test_chat_passes_context_to_engine(client):
     fake_engine = override_with_fakes(context="THE-CONTEXT")
     client.post(
-        "/chat", json={"hotel_id": "h1", "region": "nahariya", "question": "hi"}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "nahariya", "question": "hi"}
     )
     assert len(fake_engine.calls) == 1
     assert "THE-CONTEXT" in fake_engine.calls[0]["context"]
@@ -69,14 +70,14 @@ def test_chat_passes_context_to_engine(client):
 def test_chat_website_mode_prompt_never_mentions_front_desk(client, db):
     add_hotel(db, "site-1", PresentationMode.website)
     fake_engine = override_with_fakes()
-    client.post("/chat", json={"hotel_id": "site-1", "region": "nahariya", "question": "hi"})
+    client.post("/chat", headers=ADMIN_HEADERS, json={"hotel_id": "site-1", "region": "nahariya", "question": "hi"})
     assert "front desk" not in fake_engine.calls[0]["system_prompt"]
 
 
 def test_chat_hotel_mode_prompt_mentions_front_desk(client, db):
     add_hotel(db, "hotel-1", PresentationMode.hotel)
     fake_engine = override_with_fakes()
-    client.post("/chat", json={"hotel_id": "hotel-1", "region": "nahariya", "question": "hi"})
+    client.post("/chat", headers=ADMIN_HEADERS, json={"hotel_id": "hotel-1", "region": "nahariya", "question": "hi"})
     assert "front desk" in fake_engine.calls[0]["system_prompt"]
 
 
@@ -87,7 +88,7 @@ def test_chat_no_hotel_row_defaults_to_website_style_prompt(client):
     # when there's genuinely no known hotel to attribute it to.
     fake_engine = override_with_fakes()
     client.post(
-        "/chat", json={"hotel_id": "no-such-hotel", "region": "nahariya", "question": "hi"}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "no-such-hotel", "region": "nahariya", "question": "hi"}
     )
     assert "front desk" not in fake_engine.calls[0]["system_prompt"]
 
@@ -96,6 +97,7 @@ def test_chat_logs_anonymously(client, db):
     override_with_fakes(found_in_kb=False)
     client.post(
         "/chat",
+        headers=ADMIN_HEADERS,
         json={"hotel_id": "h1", "region": "eilat", "question": "Dolphins?"},
     )
     logs = db.query(ConversationLog).all()
@@ -112,7 +114,7 @@ def test_chat_logs_anonymously(client, db):
 def test_chat_unknown_hotel_returns_404(client):
     # No overrides — real factory hits the (empty) DB.
     response = client.post(
-        "/chat", json={"hotel_id": "ghost", "region": "nahariya", "question": "hi"}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "ghost", "region": "nahariya", "question": "hi"}
     )
     assert response.status_code == 404
 
@@ -158,7 +160,7 @@ def test_chat_retries_once_when_reply_mentions_closed_business(client, db):
     engine = _SequencedEngine(["I recommend Crazy Bar for dinner.", "I recommend Ruben instead."])
     override_with_engine(engine, CLOSED_CONTEXT)
     response = client.post(
-        "/chat", json={"hotel_id": "h1", "region": "nahariya", "question": "Meat restaurant?"}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "nahariya", "question": "Meat restaurant?"}
     )
     assert "Crazy Bar" not in response.json()["text"]
     assert len(engine.calls) == 2
@@ -173,7 +175,7 @@ def test_chat_redacts_when_closed_business_survives_retry(client, caplog):
     override_with_engine(engine, CLOSED_CONTEXT)
     with caplog.at_level(logging.WARNING, logger="app.api.chat"):
         response = client.post(
-            "/chat", json={"hotel_id": "h1", "region": "nahariya", "question": "Meat restaurant?"}
+            "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "nahariya", "question": "Meat restaurant?"}
         )
     assert "Crazy Bar" not in response.json()["text"]
     assert len(engine.calls) == 2
@@ -183,7 +185,7 @@ def test_chat_redacts_when_closed_business_survives_retry(client, caplog):
 def test_chat_no_retry_when_context_has_no_closed_entries(client):
     fake_engine = override_with_fakes(context="no closed entries here")
     client.post(
-        "/chat", json={"hotel_id": "h1", "region": "nahariya", "question": "Meat restaurant?"}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "nahariya", "question": "Meat restaurant?"}
     )
     assert len(fake_engine.calls) == 1
 

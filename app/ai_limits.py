@@ -127,6 +127,47 @@ def _release_alert(bind, month: int) -> None:
         )
 
 
+def _lock(db: Session) -> None:
+    """Serializes admission. Unlike a Python lock, this pre-seeded row is
+    shared by all workers."""
+    locked = db.execute(
+        update(AIUsageCounter)
+        .where(AIUsageCounter.scope_key == LOCK_KEY, AIUsageCounter.window_start == 0)
+        .values(count=AIUsageCounter.count)
+    )
+    if locked.rowcount != 1:
+        raise ChatLimitExceeded("Chat capacity is unavailable", 30, 503)
+
+
+def _count(db: Session, limits, stamp: int) -> None:
+    """Adds one to every (key, window start, window seconds, limit) counter,
+    or raises if any is full. Call after _lock, in the same transaction."""
+    for key, start, seconds, limit in limits:
+        counter = db.get(AIUsageCounter, (key, start))
+        if counter is not None and counter.count >= limit:
+            raise ChatLimitExceeded("Request limit reached; please try again later", start + seconds - stamp)
+        if counter is None:
+            db.add(AIUsageCounter(scope_key=key, window_start=start, count=1))
+        else:
+            counter.count += 1
+
+
+def reserve_note(bind, visitor_key: str) -> None:
+    """Raises ChatLimitExceeded once the day's notes are used up."""
+    stamp = int(_now().timestamp())
+    day = stamp // 86400 * 86400
+    try:
+        with Session(bind=bind) as db, db.begin():
+            _lock(db)
+            _count(db, (
+                (_private_key("visitor_notes", visitor_key), day, 86400, settings.notes_per_visitor_per_day),
+                ("global_notes", day, 86400, settings.notes_global_per_day),
+            ), stamp)
+    except SQLAlchemyError:
+        logger.warning("Note admission database unavailable")
+        raise ChatLimitExceeded("Notes are unavailable", 30, 503) from None
+
+
 def _reserve(bind, hotel_id: str, visitor_key: str) -> tuple[str, int]:
     now = _now()
     stamp = int(now.timestamp())
@@ -140,16 +181,9 @@ def _reserve(bind, hotel_id: str, visitor_key: str) -> tuple[str, int]:
         ("global_day", day, 86400, settings.chat_global_per_day),
     )
     with Session(bind=bind) as db, db.begin():
-        # This pre-seeded row serializes the whole short admission transaction,
-        # including the active-lease count. Unlike a Python lock, it is shared
-        # by all workers. No transaction stays open during provider I/O.
-        locked = db.execute(
-            update(AIUsageCounter)
-            .where(AIUsageCounter.scope_key == LOCK_KEY, AIUsageCounter.window_start == 0)
-            .values(count=AIUsageCounter.count)
-        )
-        if locked.rowcount != 1:
-            raise ChatLimitExceeded("Chat capacity is unavailable", 30, 503)
+        # Covers the whole short admission transaction, including the
+        # active-lease count. No transaction stays open during provider I/O.
+        _lock(db)
         if db.get(AIUsageCounter, (COST_KEY, month)) is None:
             db.add(AIUsageCounter(scope_key=COST_KEY, window_start=month, count=0))
             db.flush()
@@ -169,14 +203,7 @@ def _reserve(bind, hotel_id: str, visitor_key: str) -> tuple[str, int]:
         if spent + (active + 1) * MAX_QUESTION_MICRO_USD > budget:
             logger.warning("Monthly AI budget reached: %.2f USD spent", spent / 1_000_000)
             raise ChatLimitExceeded("Chat request limit reached; please try again later", next_month - stamp)
-        for key, start, seconds, limit in limits:
-            counter = db.get(AIUsageCounter, (key, start))
-            if counter is not None and counter.count >= limit:
-                raise ChatLimitExceeded("Chat request limit reached; please try again later", start + seconds - stamp)
-            if counter is None:
-                db.add(AIUsageCounter(scope_key=key, window_start=start, count=1))
-            else:
-                counter.count += 1
+        _count(db, limits, stamp)
         db.execute(
             delete(AIUsageCounter).where(
                 AIUsageCounter.scope_key.not_in((LOCK_KEY, COST_KEY, ALERT_KEY)),

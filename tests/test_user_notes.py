@@ -1,7 +1,10 @@
+import pytest
+
 from app.api.chat import get_engine_factory, get_knowledge_source
+from app.config import settings
 from app.main import app
 from app.models.user_note import UserNote, UserNoteStatus
-from tests.conftest import FakeEngine, FakeKnowledgeSource
+from tests.conftest import ADMIN_HEADERS, FakeEngine, FakeKnowledgeSource
 
 HEADERS = {"X-Admin-Token": "test-admin-token"}
 
@@ -13,7 +16,7 @@ def _make_conversation(client) -> int:
         lambda hotel_id, db: FakeEngine(found_in_kb=True)
     )
     response = client.post(
-        "/chat", json={"hotel_id": "h1", "region": "nahariya", "question": "hi"}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "nahariya", "question": "hi"}
     )
     return response.json()["conversation_id"]
 
@@ -96,3 +99,16 @@ def test_resolve_note(client, db):
 def test_resolve_unknown_note_returns_404(client):
     response = client.post("/admin/notes/999999/resolve", headers=HEADERS)
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("setting", ["notes_per_visitor_per_day", "notes_global_per_day"])
+def test_notes_have_a_daily_limit(client, db, monkeypatch, setting):
+    monkeypatch.setattr(settings, setting, 1)
+    body = {"conversation_id": _make_conversation(client), "sentiment": "like"}
+    assert client.post("/notes", json=body).status_code == 200
+    response = client.post("/notes", json=body)
+    assert response.status_code == 429
+    assert int(response.headers["Retry-After"]) > 0
+    assert db.query(UserNote).count() == 1
+    # Reactions don't use up questions.
+    assert _make_conversation(client)

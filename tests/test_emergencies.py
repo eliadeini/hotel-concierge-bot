@@ -12,7 +12,7 @@ from app.main import app
 from app.messaging import inbound
 from app.models import AIEngineType, ConversationLog, ConversationTurn, HotelSettings, HotelWebPage
 from app.ui import routes as ui_routes
-from tests.conftest import FakeEngine, FakeKnowledgeSource, FakeMessagingProvider
+from tests.conftest import ADMIN_HEADERS, FakeEngine, FakeKnowledgeSource, FakeMessagingProvider
 
 
 class EmergencyEngine(FakeEngine):
@@ -47,7 +47,7 @@ def install_engine(engine):
 def test_emergency_keeps_model_reply_review_log_and_memory(client, db, question, text):
     engine = EmergencyEngine(text)
     install_engine(engine)
-    response = client.post("/chat", json={"hotel_id":"h1", "region":"r", "question":question})
+    response = client.post("/chat", headers=ADMIN_HEADERS, json={"hotel_id":"h1", "region":"r", "question":question})
     assert response.status_code == 200
     body = response.json()
     assert body["text"] == text
@@ -65,8 +65,8 @@ def test_follow_up_receives_emergency_exchange_in_history(client):
     engine = EmergencyEngine("101 — התקשרו למד״א ופעלו לפי הנחיות המוקד.")
     install_engine(engine)
     question = "אבא שלי לא נושם"
-    first = client.post("/chat", json={"hotel_id":"h1", "region":"r", "question":question}).json()
-    response = client.post("/chat", json={
+    first = client.post("/chat", headers=ADMIN_HEADERS, json={"hotel_id":"h1", "region":"r", "question":question}).json()
+    response = client.post("/chat", headers=ADMIN_HEADERS, json={
         "hotel_id":"h1", "region":"r", "question":"מה היה המספר?", "session_id":first["session_id"],
     })
     assert response.status_code == 200
@@ -105,7 +105,7 @@ def test_emergencies_follow_original_content_review_policy(client, db, outcome):
     engine = EmergencyEngine("101 — Call an ambulance now and follow the dispatcher.", outcome)
     install_engine(engine)
     question = "My father is not breathing"
-    body = client.post("/chat", json={"hotel_id":"h1", "region":"r", "question":question}).json()
+    body = client.post("/chat", headers=ADMIN_HEADERS, json={"hotel_id":"h1", "region":"r", "question":question}).json()
     expected = decline_message(question) if outcome is True else engine.text
     assert engine.reviewed == [engine.text]
     assert body["text"] == expected

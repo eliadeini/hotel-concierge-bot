@@ -1,16 +1,15 @@
 import json
 import logging
 import re
-import secrets
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.api.auth import require_admin
 from app.ai_limits import ChatLimitExceeded, limit_message, reserve_chat, web_visitor_key
 from app.conversation_memory import load_history, remember_turn
 from app.db import get_db
@@ -302,7 +301,9 @@ def _answer_question(
     return result, conversation.id
 
 
-@router.post("/chat", response_model=ChatResponse)
+# Admin only: the caller picks any hotel_id, and so whose knowledge and API key
+# are used. Guests go through the per-page /ask routes in app/ui/routes.py.
+@router.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_admin)])
 def chat(
     req: ChatRequest,
     request: Request,
@@ -462,21 +463,15 @@ def _upsert_web_page(db: Session, hotel: HotelSettings, data: HotelWebPageData) 
     }
 
 
-@router.post("/admin/hotels")
+@router.post("/admin/hotels", dependencies=[Depends(require_admin)])
 def upsert_hotel(
     req: HotelUpsertRequest,
-    x_admin_token: str = Header(default=""),
     db: Session = Depends(get_db),
 ) -> dict:
     """Minimal admin endpoint (no UI in phase 1): create/update a hotel's
     engine choice and API key. The key is encrypted at rest and never
     echoed. Optionally also creates/updates its browser chat page in the
     same call — see HotelUpsertRequest.web_page."""
-    if not settings.admin_token:
-        raise HTTPException(status_code=503, detail="Admin endpoint not configured")
-    if not secrets.compare_digest(x_admin_token, settings.admin_token):
-        raise HTTPException(status_code=401, detail="Invalid admin token")
-
     row = db.query(HotelSettings).filter_by(hotel_id=req.hotel_id).one_or_none()
     if row is None:
         row = HotelSettings(hotel_id=req.hotel_id)
@@ -513,11 +508,10 @@ class GuestCheckinRequest(BaseModel):
     check_out: date | None = None
 
 
-@router.post("/admin/hotels/{hotel_id}/guests")
+@router.post("/admin/hotels/{hotel_id}/guests", dependencies=[Depends(require_admin)])
 async def checkin_guest(
     hotel_id: str,
     req: GuestCheckinRequest,
-    x_admin_token: str = Header(default=""),
     db: Session = Depends(get_db),
     provider_factory=Depends(get_messaging_provider_factory),
 ) -> dict:
@@ -525,11 +519,6 @@ async def checkin_guest(
     onboarding greeting (see app/messaging/flow.py), starting the scripted
     yes/no + trip-type flow that app/api/whatsapp_webhook.py continues when
     the guest replies."""
-    if not settings.admin_token:
-        raise HTTPException(status_code=503, detail="Admin endpoint not configured")
-    if not secrets.compare_digest(x_admin_token, settings.admin_token):
-        raise HTTPException(status_code=401, detail="Invalid admin token")
-
     hotel = db.query(HotelSettings).filter_by(hotel_id=hotel_id).one_or_none()
     if hotel is None:
         raise HTTPException(status_code=404, detail="Unknown hotel_id")
@@ -568,22 +557,16 @@ async def checkin_guest(
     }
 
 
-@router.put("/admin/hotels/{hotel_id}/web-page")
+@router.put("/admin/hotels/{hotel_id}/web-page", dependencies=[Depends(require_admin)])
 def upsert_hotel_web_page_endpoint(
     hotel_id: str,
     req: HotelWebPageData,
-    x_admin_token: str = Header(default=""),
     db: Session = Depends(get_db),
 ) -> dict:
     """Updates a hotel's browser chat page branding on its own, without
     resupplying api_key — most hotels will instead get their page created
     in the same call as POST /admin/hotels (see HotelUpsertRequest.web_page);
     this exists for editing it afterward."""
-    if not settings.admin_token:
-        raise HTTPException(status_code=503, detail="Admin endpoint not configured")
-    if not secrets.compare_digest(x_admin_token, settings.admin_token):
-        raise HTTPException(status_code=401, detail="Invalid admin token")
-
     hotel = db.query(HotelSettings).filter_by(hotel_id=hotel_id).one_or_none()
     if hotel is None:
         raise HTTPException(status_code=404, detail="Unknown hotel_id")
@@ -593,18 +576,12 @@ def upsert_hotel_web_page_endpoint(
     return {"hotel_id": hotel_id, **result}
 
 
-@router.get("/admin/notes")
+@router.get("/admin/notes", dependencies=[Depends(require_admin)])
 def list_notes(
-    x_admin_token: str = Header(default=""),
     db: Session = Depends(get_db),
 ) -> list[dict]:
     """Guest like/dislike/free-text reactions, newest first, each shown
     alongside the question+answer it's about — see app/user_notes.py."""
-    if not settings.admin_token:
-        raise HTTPException(status_code=503, detail="Admin endpoint not configured")
-    if not secrets.compare_digest(x_admin_token, settings.admin_token):
-        raise HTTPException(status_code=401, detail="Invalid admin token")
-
     notes = db.query(UserNote).order_by(UserNote.created_at.desc()).all()
     return [
         {
@@ -626,17 +603,11 @@ def list_notes(
     ]
 
 
-@router.post("/admin/notes/{note_id}/resolve")
+@router.post("/admin/notes/{note_id}/resolve", dependencies=[Depends(require_admin)])
 def resolve_note(
     note_id: int,
-    x_admin_token: str = Header(default=""),
     db: Session = Depends(get_db),
 ) -> dict:
-    if not settings.admin_token:
-        raise HTTPException(status_code=503, detail="Admin endpoint not configured")
-    if not secrets.compare_digest(x_admin_token, settings.admin_token):
-        raise HTTPException(status_code=401, detail="Invalid admin token")
-
     note = db.query(UserNote).filter_by(id=note_id).one_or_none()
     if note is None:
         raise HTTPException(status_code=404, detail="Unknown note id")

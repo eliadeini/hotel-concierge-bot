@@ -139,7 +139,9 @@ Each bot reply gets a 👍/👎 pair (fires immediately, no text required) and a
 with the `conversation_id` from that reply's `/ask` response, handled by
 `app/user_notes.py::submit_user_note()`. A written note is then checked in
 the background for recommended places (`app/recommendations.py`). No guest auth — same trust level as
-the chat endpoints themselves. Review them via `GET /admin/notes` (see root
+the `/ask` endpoints, with a length limit and daily limits per visitor and in
+total (`app/ai_limits.py::reserve_note`). A guest who hits a daily limit is told to try
+again tomorrow. Review them via `GET /admin/notes` (see root
 `README.md`'s "Guest notes" section and `app/models/README.md`'s
 `user_note.py` entry) — there's no self-service editing yet, you apply any
 resulting content change yourself.

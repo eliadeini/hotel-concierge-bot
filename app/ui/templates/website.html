@@ -224,6 +224,7 @@
 
   /* --- Guest note / like-dislike controls --- */
   .note-actions {
+    unicode-bidi: plaintext; /* Hebrew punctuation on the correct side */
     display: flex;
     gap: 8px;
     align-items: center;
@@ -253,6 +254,7 @@
     text-decoration: underline;
   }
   .note-box {
+    unicode-bidi: plaintext; /* Hebrew punctuation on the correct side */
     display: flex;
     gap: 6px;
     margin-top: 4px;
@@ -411,6 +413,9 @@
     scrollToBottom();
   }
 
+  // Shown when POST /notes refuses with 429 (app/ai_limits.py::reserve_note).
+  const NOTES_LIMIT_MESSAGE = "הגענו למכסת ההערות והתגובות היומית. אפשר לנסות שוב מחר.";
+
   function appendNoteActions(row, conversationId) {
     const actions = document.createElement("div");
     actions.className = "note-actions";
@@ -439,11 +444,12 @@
       btn.classList.add("note-btn-active");
       btn.setAttribute("aria-pressed", "true");
       try {
-        await fetch("/notes", {
+        const response = await fetch("/notes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ conversation_id: conversationId, sentiment: sentiment }),
         });
+        if (response.status === 429) actions.textContent = NOTES_LIMIT_MESSAGE;
       } catch (err) {
         // Best-effort — no need to surface a network error for a reaction click.
       }
@@ -467,6 +473,7 @@
 
     const textarea = document.createElement("textarea");
     textarea.rows = 2;
+    textarea.maxLength = 1000;
     textarea.placeholder = "מה תרצה לספר לנו?";
 
     const sendBtn = document.createElement("button");
@@ -478,11 +485,16 @@
       sendBtn.disabled = true;
       textarea.disabled = true;
       try {
-        await fetch("/notes", {
+        const response = await fetch("/notes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ conversation_id: conversationId, message: message }),
         });
+        if (response.status === 429) {
+          box.textContent = NOTES_LIMIT_MESSAGE;
+          return;
+        }
+        if (!response.ok) throw new Error("note not saved");
         box.textContent = "תודה, קיבלנו את ההערה שלך!";
       } catch (err) {
         box.textContent = "שגיאה בשליחת ההערה.";

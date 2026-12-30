@@ -19,7 +19,6 @@ from app.ai_limits import ChatLimitExceeded, reserve_chat
 from app.db import SessionLocal
 from app.engines import factory as engine_factory
 from app.engines.base import GuestRecommendation
-from app.guardrails import MAX_QUESTION_LENGTH
 from app.models.conversation_log import ConversationLog
 from app.models.recommendation import Recommendation
 from app.models.user_note import UserNote
@@ -62,7 +61,7 @@ def collect_from_note(note_id: int, visitor_key: str) -> None:
         engine = engine_factory.get_engine(conversation.hotel_id, db)
         with reserve_chat(db.get_bind(), conversation.hotel_id, visitor_key):
             items = engine.extract_recommendations(
-                note.message[:MAX_QUESTION_LENGTH], conversation.question, conversation.answer
+                note.message, conversation.question, conversation.answer
             )
         store_recommendations(db, conversation, items, note)
         db.commit()

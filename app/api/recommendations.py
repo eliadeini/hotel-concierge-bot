@@ -1,24 +1,15 @@
 """Admin endpoints for reviewing guest recommendations."""
 
-import secrets
-
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.api.auth import require_admin
 from app.db import get_db
 from app.models.recommendation import Recommendation, RecommendationStatus
 
 
-def _require_admin(x_admin_token: str = Header(default="")) -> None:
-    if not settings.admin_token:
-        raise HTTPException(status_code=503, detail="Admin endpoint not configured")
-    if not secrets.compare_digest(x_admin_token, settings.admin_token):
-        raise HTTPException(status_code=401, detail="Invalid admin token")
-
-
-router = APIRouter(prefix="/admin/recommendations", dependencies=[Depends(_require_admin)])
+router = APIRouter(prefix="/admin/recommendations", dependencies=[Depends(require_admin)])
 
 
 class StatusUpdate(BaseModel):

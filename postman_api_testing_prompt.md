@@ -139,7 +139,7 @@ pm.test("422 validation error", () => pm.response.to.have.status(422));
 
 ## 5. `POST /chat` — 5 tests (real OpenAI answers)
 
-*These calls make real, billed OpenAI requests.* Make sure `hotel-test-prague` is registered with `is_test: true` (section 2) before running these.
+*These calls make real, billed OpenAI requests*, and need the same `X-Admin-Token` header as `/admin/hotels`. Make sure `hotel-test-prague` is registered with `is_test: true` (section 2) before running these.
 
 **1. Knowledge-base fact is used (found_in_kb: true)**
 Body:
