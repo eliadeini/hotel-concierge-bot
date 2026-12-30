@@ -1,3 +1,5 @@
+import pytest
+
 from app.config import UIMode, settings
 from app.models.conversation_log import ConversationLog
 from app.models.hotel_region_tag import HotelRegionTag
@@ -101,6 +103,15 @@ def test_about_page_has_favicon_and_logo(client):
     response = client.get("/about")
     assert '/static/favicon.png' in response.text
     assert '/static/logo.png' in response.text
+
+
+@pytest.mark.parametrize("lang,label", [("he", "חזרה לאתר"), ("en", "Back to site")])
+def test_about_page_has_close_button(client, lang, label):
+    response = client.get(f"/about?lang={lang}")
+    assert (
+        f'<a class="close-button" href="/chatbot/nahariya?lang={lang}" aria-label="{label}"'
+        in response.text
+    )
 
 
 def test_accessibility_page_serves_html(client):
