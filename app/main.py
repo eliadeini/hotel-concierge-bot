@@ -11,6 +11,7 @@ from app.api.chat import router
 from app.api.meta_whatsapp_webhook import router as meta_whatsapp_router
 from app.api.recommendations import router as recommendations_router
 from app.api.twilio_whatsapp_webhook import router as twilio_whatsapp_router
+from app.body_limit import BodyLimitMiddleware
 from app.config import settings
 from app.db import init_db
 from app.ui.routes import router as ui_router
@@ -38,6 +39,8 @@ app = FastAPI(
     # No schema also means no /docs and /redoc.
     openapi_url="/openapi.json" if settings.enable_docs else None,
 )
+
+app.add_middleware(BodyLimitMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
