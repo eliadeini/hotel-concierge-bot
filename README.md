@@ -33,6 +33,7 @@ python -m venv .venv
 copy .env.example .env
 .venv\Scripts\python scripts\generate_master_key.py   # paste into MASTER_ENCRYPTION_KEY
 # also set ADMIN_TOKEN to any long random string
+# and ENABLE_DOCS=true for the interactive API page at /docs (local only)
 ```
 
 For local dev without a real Twilio/Meta account, leave `MESSAGING_PROVIDER=mock`
@@ -75,11 +76,13 @@ the public nahariya website (`DEFAULT_API_KEY_HOTEL_ID` in
 `app/engines/factory.py`), so a new hotel doesn't need its own key/billing
 account to start answering questions.
 
-Chat:
+Chat (admin only, since the caller chooses the hotel; guests use the web pages'
+own `/ask` routes):
 
 ```powershell
 curl -X POST http://127.0.0.1:8000/chat `
   -H "Content-Type: application/json" `
+  -H "X-Admin-Token: <your ADMIN_TOKEN>" `
   -d '{"hotel_id": "hotel-test-prague", "region": "prague", "question": "What is the most famous dish at U Fleku?"}'
 ```
 
@@ -103,8 +106,10 @@ Dumplings" at U Fleků — that cannot come from general knowledge:
 .venv\Scripts\python -m pytest
 ```
 
-Unit tests use fake engines and fake knowledge sources — no API keys, no disk,
-no network.
+Unit tests use fake engines and fake knowledge sources — no API keys and no
+network; the few database files are temporary. `tests/test_chat_pages.py` runs
+the chat pages' JavaScript in Node.js (no packages needed), and is skipped if
+Node.js is not installed.
 
 `python -m scripts.live_guardrail_check` runs real conversations and attack
 attempts (memory, off-topic requests, prompt injection, offensive content)
@@ -176,7 +181,9 @@ Defaults (all configurable through environment variables):
 | `CHAT_PER_VISITOR_PER_DAY` | 40 |
 | `CHAT_PER_HOTEL_PER_DAY` | 500 |
 | `CHAT_GLOBAL_PER_DAY` | 2000 |
-| `AI_MONTHLY_BUDGET_USD` | 100 |
+| `NOTES_PER_VISITOR_PER_DAY` | 80 (reactions and notes) |
+| `NOTES_GLOBAL_PER_DAY` | 2000 |
+| `AI_MONTHLY_BUDGET_USD` | 30 |
 | `BUDGET_ALERT_PERCENT` | 80 |
 | `CHAT_MAX_CONCURRENT` | 4 |
 | `AI_CALL_TIMEOUT_SECONDS` | 30 |
@@ -194,9 +201,9 @@ also set a limit in the provider's own console.
 
 The app emails `BUDGET_ALERT_EMAIL` once a month when spending passes
 `BUDGET_ALERT_PERCENT` of the budget (`app/budget_alert.py`). It stays off until
-that address, `SMTP_USER` and `SMTP_PASSWORD` are set; Gmail needs an app
-password. A failed email is logged and retried after a later question. Send
-yourself a test with `python -m app.budget_alert`.
+`BUDGET_ALERT_EMAIL`, `SMTP_USER` and `SMTP_PASSWORD` are all set in `.env`;
+Gmail needs an app password. A failed email is logged and retried after a later
+question. Send yourself a test with `python -m app.budget_alert`.
 
 Quota responses use HTTP 429, and
 capacity/database failures use HTTP 503, with `Retry-After`. Their `detail` is

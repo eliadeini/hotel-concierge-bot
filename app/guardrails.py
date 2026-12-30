@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 # Bounds the cost of a single request to a public, unauthenticated endpoint.
 MAX_QUESTION_LENGTH = 1000
+# Same as the note box's maxlength in demo.html and website.html.
+MAX_NOTE_LENGTH = 1000
 
 # A decline is a sentence or two. Anything longer flagged out_of_scope means
 # the model declined in the flag but answered in the text.

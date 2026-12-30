@@ -6,6 +6,7 @@ from cryptography.fernet import Fernet
 os.environ["MASTER_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 os.environ["DATABASE_URL"] = "sqlite://"  # in-memory
 os.environ["ADMIN_TOKEN"] = "test-admin-token"
+os.environ["ENABLE_DOCS"] = "false"
 os.environ["BUDGET_ALERT_EMAIL"] = ""  # never send real email from tests
 
 import pytest  # noqa: E402
@@ -16,6 +17,9 @@ from app.engines.base import AIEngine, EngineResponse, ReplyReview  # noqa: E402
 from app.knowledge.base import KnowledgeSource  # noqa: E402
 from app.main import app  # noqa: E402
 from app.messaging.base import MessagingProvider  # noqa: E402
+
+
+ADMIN_HEADERS = {"X-Admin-Token": "test-admin-token"}
 
 
 class FakeEngine(AIEngine):

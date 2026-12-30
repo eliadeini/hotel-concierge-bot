@@ -12,7 +12,7 @@ from app.models.conversation_turn import ConversationTurn
 from app.models.hotel_settings import AIEngineType, HotelSettings
 from app.security.crypto import encrypt_key
 from app.ui import routes as ui_routes
-from tests.conftest import FakeEngine, FakeKnowledgeSource, FakeMessagingProvider
+from tests.conftest import ADMIN_HEADERS, FakeEngine, FakeKnowledgeSource, FakeMessagingProvider
 
 
 def use_fake_engine():
@@ -25,6 +25,7 @@ def use_fake_engine():
 def ask(client, question, session_id=None, hotel_id="h1"):
     response = client.post(
         "/chat",
+        headers=ADMIN_HEADERS,
         json={
             "hotel_id": hotel_id,
             "region": "nahariya",
@@ -93,6 +94,7 @@ def test_malformed_session_id_is_rejected(client):
     use_fake_engine()
     response = client.post(
         "/chat",
+        headers=ADMIN_HEADERS,
         json={"hotel_id": "h1", "region": "r", "question": "hi", "session_id": "not-a-uuid"},
     )
     assert response.status_code == 422

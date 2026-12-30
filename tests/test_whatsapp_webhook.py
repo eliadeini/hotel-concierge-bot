@@ -1,5 +1,9 @@
+import hashlib
+import hmac
+import json
 from datetime import date
 
+import pytest
 from twilio.request_validator import RequestValidator
 
 from app.api import meta_whatsapp_webhook, twilio_whatsapp_webhook
@@ -91,6 +95,63 @@ def test_get_verification_not_configured_rejected(client, monkeypatch):
     assert response.status_code == 403
 
 
+def test_get_verification_non_ascii_token_rejected(client, monkeypatch):
+    monkeypatch.setattr(meta_whatsapp_webhook.settings, "whatsapp_webhook_verify_token", "secret")
+    response = client.get(
+        "/webhook/whatsapp",
+        params={"hub.verify_token": "סוד", "hub.challenge": "echo-me"},
+    )
+    assert response.status_code == 403
+
+
+# --- POST (Meta): signature validation -------------------------------------
+
+
+def meta_body() -> bytes:
+    message = {"from": "972500000001", "text": {"body": "Where should I eat?"}}
+    value = {"metadata": {"phone_number_id": "phone-1"}, "messages": [message]}
+    return json.dumps({"entry": [{"changes": [{"value": value}]}]}).encode()
+
+
+def configure_meta(db, monkeypatch):
+    monkeypatch.setattr(meta_whatsapp_webhook.settings, "meta_app_secret", "app-secret")
+    monkeypatch.setattr(meta_whatsapp_webhook.settings, "meta_phone_number_id", "phone-1")
+    add_hotel(db, "hotel-a", tags=["nahariya"])
+    return patch_fakes(monkeypatch)
+
+
+def test_meta_post_valid_signature_is_answered(client, db, monkeypatch):
+    fake_engine, fake_provider = configure_meta(db, monkeypatch)
+    body = meta_body()
+    signature = hmac.new(b"app-secret", body, hashlib.sha256).hexdigest()
+
+    response = client.post(
+        "/webhook/whatsapp",
+        content=body,
+        headers={"X-Hub-Signature-256": f"sha256={signature}"},
+    )
+
+    assert response.status_code == 200
+    assert len(fake_engine.calls) == 1
+    assert fake_provider.sent == [("972500000001", "echo: Where should I eat?")]
+
+
+@pytest.mark.parametrize(
+    "signature",
+    [None, b"no-prefix", b"sha256=" + b"0" * 64, b"sha256=\xe9\xff"],
+    ids=["missing", "no-prefix", "wrong", "non-ascii"],
+)
+def test_meta_post_bad_signature_rejected(client, db, monkeypatch, signature):
+    fake_engine, fake_provider = configure_meta(db, monkeypatch)
+    headers = {} if signature is None else {"X-Hub-Signature-256": signature}
+
+    response = client.post("/webhook/whatsapp", content=meta_body(), headers=headers)
+
+    assert response.status_code == 403
+    assert fake_engine.calls == []
+    assert fake_provider.sent == []
+
+
 # --- POST (Twilio): signature validation & hotel resolution ----------------
 
 
@@ -119,7 +180,8 @@ def test_post_valid_signature_single_tenant_fallback(client, db, monkeypatch):
     assert fake_provider.sent == [("+972500000001", "echo: Where should I eat?")]
 
 
-def test_post_invalid_signature_rejected(client, db, monkeypatch):
+@pytest.mark.parametrize("signature", [b"not-a-real-signature", b"\xe9\xff"])
+def test_post_invalid_signature_rejected(client, db, monkeypatch, signature):
     monkeypatch.setattr(twilio_whatsapp_webhook.settings, "twilio_whatsapp_number", "whatsapp:+1000")
     monkeypatch.setattr(twilio_whatsapp_webhook.settings, "twilio_auth_token", "global-token")
     add_hotel(db, "hotel-a")
@@ -129,7 +191,7 @@ def test_post_invalid_signature_rejected(client, db, monkeypatch):
     response = client.post(
         "/webhook/whatsapp/twilio",
         data=params,
-        headers={"X-Twilio-Signature": "not-a-real-signature"},
+        headers={"X-Twilio-Signature": signature},
     )
 
     assert response.status_code == 403

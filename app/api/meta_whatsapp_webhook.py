@@ -36,7 +36,7 @@ class MetaWhatsAppWebhookHandler(WhatsAppWebhookHandler):
         hub_verify_token = request.query_params.get("hub.verify_token", "")
         hub_challenge = request.query_params.get("hub.challenge", "")
         if not settings.whatsapp_webhook_verify_token or not secrets.compare_digest(
-            hub_verify_token, settings.whatsapp_webhook_verify_token
+            hub_verify_token.encode(), settings.whatsapp_webhook_verify_token.encode()
         ):
             raise HTTPException(status_code=403, detail="Invalid verify token")
         return Response(content=hub_challenge, media_type="text/plain")
@@ -76,7 +76,7 @@ class MetaWhatsAppWebhookHandler(WhatsAppWebhookHandler):
             settings.meta_app_secret.encode(), raw_body, hashlib.sha256
         ).hexdigest()
         provided = signature_header.removeprefix("sha256=")
-        return hmac.compare_digest(expected, provided)
+        return hmac.compare_digest(expected.encode(), provided.encode())
 
     @staticmethod
     def _resolve_hotel(phone_number_id: str, db: Session) -> str | None:

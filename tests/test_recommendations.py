@@ -11,7 +11,7 @@ from app.knowledge.markdown_source import MarkdownFileSource
 from app.main import app
 from app.models import Recommendation, RecommendationStatus, UserNote
 from scripts.export_recommendations import main as export
-from tests.conftest import FakeEngine, FakeKnowledgeSource
+from tests.conftest import ADMIN_HEADERS, FakeEngine, FakeKnowledgeSource
 from tests.test_engines import make_claude_adapter, make_openai_adapter, mock_client
 
 HEADERS = {"X-Admin-Token": "test-admin-token"}
@@ -41,7 +41,7 @@ def chat(client, engine, question="We loved the cafe"):
     app.dependency_overrides[get_knowledge_source] = lambda: FakeKnowledgeSource()
     app.dependency_overrides[get_engine_factory] = lambda: lambda hotel_id, db: engine
     response = client.post(
-        "/chat", json={"hotel_id": "h1", "region": "nahariya", "question": question}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "nahariya", "question": question}
     )
     assert response.status_code == 200
     return response.json()

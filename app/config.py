@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # Shared secret guarding /admin/hotels. Empty means the endpoint is disabled.
     admin_token: str = ""
 
+    # Serves the interactive API page at /docs. For local use only.
+    enable_docs: bool = False
+
     # Which template GET / serves (see app/ui/routes.py): "website" is the
     # general public site (app/ui/templates/website.html); "hotel" serves
     # the same WhatsApp-lookalike look used for hotel demos. GET /demo
@@ -46,10 +49,14 @@ class Settings(BaseSettings):
     chat_per_visitor_per_day: int = Field(default=40, ge=1)
     chat_per_hotel_per_day: int = Field(default=500, ge=1)
     chat_global_per_day: int = Field(default=2000, ge=1)
+    # Reactions and notes together. Keeps them from filling the disk.
+    notes_per_visitor_per_day: int = Field(default=80, ge=1)
+    notes_global_per_day: int = Field(default=2000, ge=1)
     # Real cost of all AI calls per calendar month (UTC); see app/ai_cost.py.
-    ai_monthly_budget_usd: float = Field(default=100, gt=0, le=2000)
+    ai_monthly_budget_usd: float = Field(default=30, gt=0, le=2000)
     # Emails budget_alert_email once a month when spending passes this share of
-    # the budget (app/budget_alert.py). Off until the address and login are set.
+    # the budget (app/budget_alert.py). Off until budget_alert_email, smtp_user
+    # and smtp_password are set.
     budget_alert_percent: int = Field(default=80, ge=1, le=99)
     budget_alert_email: str = ""
     smtp_host: str = "smtp.gmail.com"

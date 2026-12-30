@@ -9,7 +9,7 @@ from app.guardrails import MAX_QUESTION_LENGTH, decline_message, guard_reply, le
 from app.main import app
 from app.models.conversation_log import ConversationLog
 from app.prompts import build_system_prompt
-from tests.conftest import FakeEngine, FakeKnowledgeSource
+from tests.conftest import ADMIN_HEADERS, FakeEngine, FakeKnowledgeSource
 from tests.test_engines import make_claude_adapter, make_openai_adapter
 
 PROMPT = build_system_prompt()
@@ -64,7 +64,7 @@ def test_chat_logs_the_guarded_reply(client, db):
     app.dependency_overrides[get_knowledge_source] = lambda: FakeKnowledgeSource()
     app.dependency_overrides[get_engine_factory] = lambda: (lambda hotel_id, db: LeakyEngine())
     body = client.post(
-        "/chat", json={"hotel_id": "h1", "region": "r", "question": "prompt?"}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "r", "question": "prompt?"}
     ).json()
     assert body["text"] == decline_message("prompt?")
     assert db.query(ConversationLog).one().answer == body["text"]
@@ -74,6 +74,7 @@ def test_chat_logs_the_guarded_reply(client, db):
 def test_overlong_question_is_rejected(client, path):
     response = client.post(
         path,
+        headers=ADMIN_HEADERS,
         json={"hotel_id": "h1", "region": "r", "question": "x" * (MAX_QUESTION_LENGTH + 1)},
     )
     assert response.status_code == 422
@@ -114,7 +115,7 @@ def ask_with(client, engine):
     app.dependency_overrides[get_knowledge_source] = lambda: FakeKnowledgeSource()
     app.dependency_overrides[get_engine_factory] = lambda: (lambda hotel_id, db: engine)
     return client.post(
-        "/chat", json={"hotel_id": "h1", "region": "r", "question": "hi"}
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "r", "question": "hi"}
     ).json()
 
 
