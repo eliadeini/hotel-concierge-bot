@@ -18,6 +18,7 @@ app/knowledge/files/*/*
 !app/knowledge/files/kiryat-shmona/restaurants.md
 !app/knowledge/files/prague/restaurants.md
 !app/knowledge/files/nahariya/attractions.md
+!app/knowledge/files/nahariya/municipality.md
 !app/knowledge/files/גליל מערבי/attractions.md
 
 app/knowledge/hotel_skills/*
