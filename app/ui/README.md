@@ -119,6 +119,10 @@ The About button linking here appears only on `/demo` and
 instead use the header's logo slot for the hotel's own clickable logo
 (see "Generic hotel pages" above).
 
+The X in the corner of `/about` and the link at its bottom both return to
+the chat. A visitor who came from the chat goes back in browser history, so
+the conversation is still there; anyone else follows a normal link.
+
 ## Site branding (logo + favicon)
 Two site-wide image files, both public/tracked at `app/ui/static/`:
 - **`logo.png`** — "Window to the North"'s own brand mark. Appears in the

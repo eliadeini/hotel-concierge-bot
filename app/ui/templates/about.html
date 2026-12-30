@@ -66,9 +66,28 @@
     margin-top: 32px;
     color: var(--accent);
   }
+  /* Same corner as the chat page's About button, in both languages. */
+  .close-button {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: var(--accent);
+    font-size: 28px;
+    line-height: 1;
+    text-decoration: none;
+  }
+  .close-button:hover { background: var(--border); }
 </style>
 </head>
 <body>
+
+<a class="close-button" href="/chatbot/nahariya?lang=__LANG__" aria-label="__BACK_LINK_TEXT__" title="__BACK_LINK_TEXT__"><span aria-hidden="true">&times;</span></a>
 
 <main>
   <h1>__PAGE_TITLE__</h1>
@@ -91,6 +110,20 @@ __PROJECT_HTML__
 
   <a class="back-link" href="/chatbot/nahariya?lang=__LANG__">__BACK_LINK_TEXT__</a>
 </main>
+
+<script>
+  // Going back, unlike following the link, lets the browser bring the chat
+  // page back with its conversation still on it.
+  if (document.referrer.startsWith(location.origin + "/") && history.length > 1) {
+    document.querySelectorAll(".close-button, .back-link").forEach(function (link) {
+      link.addEventListener("click", function (event) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        history.back();
+      });
+    });
+  }
+</script>
 
 </body>
 </html>
