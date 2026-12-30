@@ -75,7 +75,7 @@ class DemoAskRequest(BaseModel):
 
 
 class NoteRequest(BaseModel):
-    conversation_id: int
+    conversation_id: int = Field(ge=1, le=2**63 - 1)  # what SQLite can store
     message: str | None = Field(default=None, max_length=MAX_NOTE_LENGTH)
     sentiment: UserNoteSentiment | None = None
 

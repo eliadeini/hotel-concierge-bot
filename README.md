@@ -298,6 +298,11 @@ server (the command above prints this at the end too):
 sudo certbot --apache -d <domain> -m <email> --agree-tos --redirect
 ```
 
+Certbot copies the site config into `concierge-le-ssl.conf` for HTTPS, and
+deploys don't touch Apache. So a later change to `deploy/apache-concierge.conf`
+(such as `LimitRequestBody`, which refuses requests over 1 MB) must also be made
+by hand in both files under `/etc/apache2/sites-available/`.
+
 **Set up GitHub Actions deploys** (push to `main` → SSH in, `git pull`,
 reinstall deps, restart the service): add these repo secrets under
 *Settings → Secrets and variables → Actions*:

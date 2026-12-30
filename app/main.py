@@ -2,7 +2,9 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.chat import router
@@ -36,6 +38,16 @@ app = FastAPI(
     # No schema also means no /docs and /redoc.
     openapi_url="/openapi.json" if settings.enable_docs else None,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's usual 422, without repeating the input: it can be text that
+    is not valid UTF-8 or JSON (which turned the 422 into a 500), or an API key."""
+    errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
+
+
 app.include_router(router)
 app.include_router(recommendations_router)
 app.include_router(meta_whatsapp_router)
