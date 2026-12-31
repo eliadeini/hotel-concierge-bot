@@ -10,8 +10,11 @@
     --accent: #1F6F78;
     --accent-dark: #17565D;
     --page-bg: #F5F5F3;
-    --header-bg: rgba(255, 255, 255, 0.6);
-    --chat-panel-bg: rgba(245, 245, 243, 0.5);
+    --bar-bg: #FFFFFF;
+    /* Fades the photo so text over it stays readable (4.5:1 even where the
+       photo is black). Recheck the small text colors if you lower this. */
+    --photo-fade: rgba(245, 245, 243, 0.75);
+    --small-text: #3f3f3a;
     --border: #E2E2DE;
     --bubble-out: #DDEEF0;
     --bubble-in: #FFFFFF;
@@ -51,12 +54,12 @@
   body {
     display: flex;
     flex-direction: column;
-    background: var(--page-bg) url("__BG_IMAGE_URL__") center / cover no-repeat fixed;
+    background: var(--page-bg);
   }
 
   /* --- Header --- */
   header {
-    background: var(--header-bg);
+    background: var(--bar-bg);
     border-bottom: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -87,7 +90,7 @@
   }
   header .tagline {
     font-size: 13px;
-    color: #6b7280;
+    color: #374151;
     margin-top: 2px;
   }
   header .about-button {
@@ -116,7 +119,11 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    background: var(--chat-panel-bg);
+    /* Only behind the messages, not the whole page: at this height the photo's
+       "Nahariya" sign fits the width of a phone. */
+    background:
+      linear-gradient(var(--photo-fade), var(--photo-fade)),
+      url("__BG_IMAGE_URL__") __BG_POSITION__ / cover no-repeat;
   }
   @media (max-width: 700px) {
     #chat { padding: 16px 4%; }
@@ -145,16 +152,16 @@
 
   .meta {
     font-size: 11px;
-    color: #5c5c56;
+    color: var(--small-text);
     margin-top: 2px;
     padding: 0 4px;
   }
-  .meta.kb-yes { color: #1f5a2d; }
-  .meta.kb-no { color: #6b530c; }
+  .meta.kb-yes { color: #17451f; }
+  .meta.kb-no { color: #523f08; }
 
   .timestamp {
     font-size: 10.5px;
-    color: #6a6a64;
+    color: var(--small-text);
     margin-top: 1px;
     padding: 0 4px;
   }
@@ -187,7 +194,7 @@
     align-items: center;
     gap: 8px;
     padding: 12px 16px;
-    background: var(--header-bg);
+    background: var(--bar-bg);
     border-top: 1px solid var(--border);
   }
   #question {
@@ -249,7 +256,7 @@
     padding: 0;
     font: inherit;
     font-size: 11px;
-    color: #5c5c56;
+    color: var(--small-text);
     cursor: pointer;
     text-decoration: underline;
   }
@@ -286,8 +293,8 @@
     padding: 0 16px 8px;
     text-align: center;
     font-size: 12px;
-    background: var(--header-bg);
-    color: #4a4a45;
+    background: var(--bar-bg);
+    color: var(--small-text);
   }
   #chat-notice a { color: inherit; }
 
@@ -295,12 +302,12 @@
     flex: 0 0 auto;
     text-align: center;
     padding: 6px;
-    background: var(--header-bg);
+    background: var(--bar-bg);
     border-top: 1px solid var(--border);
   }
   footer a {
     font-size: 11px;
-    color: #5c5c56;
+    color: var(--small-text);
   }
 </style>
 </head>
