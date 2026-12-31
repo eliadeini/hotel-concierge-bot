@@ -52,7 +52,10 @@ interface, not a refactor of the endpoint.
     the retry too. It only catches names in the same script the `name:`
     field uses (e.g. a Latin-script `name:` won't catch a Hebrew
     transliteration of it) — `name:` entries are worth keeping in the
-    script a guest reply is most likely to repeat.
+    script a guest reply is most likely to repeat. Separate several spellings
+    with " / ", as in `name: קרלטון / Carlton (מלון בנהריה)`.
+  - One mention is allowed: when the guest asks about the closed place by
+    name, the bot may say that to the best of its knowledge it has closed.
 
 ## Notes
 - Region values are restricted to a whitelist (`markdown_source.py`'s

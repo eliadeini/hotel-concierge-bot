@@ -1,5 +1,7 @@
 import logging
 
+import pytest
+
 from app.api.chat import (
     _closed_business_patterns,
     _find_closed_mention,
@@ -188,6 +190,45 @@ def test_chat_no_retry_when_context_has_no_closed_entries(client):
         "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "nahariya", "question": "Meat restaurant?"}
     )
     assert len(fake_engine.calls) == 1
+
+
+HOTELS_CONTEXT = (
+    "### קרלטון / Carlton (מלון בנהריה)\ncategory: closed | region: נהריה\nנסגר\n\n"
+    "### מדיסון / Madison (מלון בנהריה)\ncategory: closed | region: נהריה\nנסגר"
+)
+
+
+@pytest.mark.parametrize("question,reply", [
+    ("מלון קרלטון פתוח?", "למיטב ידיעתי מלון קרלטון נסגר. אפשר לנסות את מלון H34."),
+    ("Is the Carlton open?", "To the best of my knowledge, the Carlton (קרלטון) has closed."),
+    ("ומה עם קרלטון ומדיסון?", "למיטב ידיעתי מלון קרלטון ומלון מדיסון נסגרו."),
+])
+def test_guest_who_asks_is_told_the_place_has_closed(client, question, reply):
+    engine = _SequencedEngine([reply])
+    override_with_engine(engine, HOTELS_CONTEXT)
+    response = client.post(
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "r", "question": question}
+    )
+    assert response.json()["text"] == reply
+
+
+@pytest.mark.parametrize("question,reply", [
+    ("איפה כדאי לישון?", "כדאי לישון בקרלטון."),
+    ("איפה כדאי לישון?", "למיטב ידיעתי מלון קרלטון נסגר."),  # nobody asked about it
+    ("מלון קרלטון פתוח?", "כן, מלון קרלטון פתוח ומומלץ."),
+    ("מלון קרלטון פתוח?", "מלון קרלטון לא נסגר."),
+    ("מלון קרלטון פתוח?", "הלובי של קרלטון נסגר בשעה 22:00."),
+    ("מלון קרלטון פתוח?", "קרלטון נסגר, אבל מלון מדיסון מצוין."),
+    ("מלון קרלטון פתוח?", "מלון קרלטון נסגר. מומלץ מלון מדיסון."),
+    ("Is the Carlton open?", "The Carlton has closed on Saturdays only."),
+])
+def test_other_mentions_of_a_closed_place_are_still_replaced(client, question, reply):
+    engine = _SequencedEngine([reply, "תשובה אחרת"])
+    override_with_engine(engine, HOTELS_CONTEXT)
+    response = client.post(
+        "/chat", headers=ADMIN_HEADERS, json={"hotel_id": "h1", "region": "r", "question": question}
+    )
+    assert response.json()["text"] == "תשובה אחרת"
 
 
 def test_closed_business_word_boundary_avoids_false_positive():

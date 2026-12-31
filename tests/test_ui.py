@@ -142,8 +142,9 @@ def test_privacy_page_serves_html(client):
     assert "מדיניות פרטיות" in response.text
 
 
-def test_privacy_page_reads_right_to_left(client):
-    assert '<html lang="he" dir="rtl">' in client.get("/privacy").text
+@pytest.mark.parametrize("path", ["/privacy", "/terms", "/accessibility"])
+def test_hebrew_info_pages_read_right_to_left(client, path):
+    assert '<html lang="he" dir="rtl">' in client.get(path).text
 
 
 def test_terms_page_serves_html(client):
