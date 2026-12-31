@@ -32,6 +32,9 @@ interface, not a refactor of the endpoint.
   still open rather than stating it as settled. Keep `updated:` genuinely
   current when you touch an entry (e.g. after confirming a place by phone),
   not just at file creation.
+- **`category: hotels`** (places to stay, `files/nahariya/hotels.md`) is
+  shown only to the general public site. `app/messaging/inbound.py` hides it
+  from every hotel's own bot, which must not recommend competitors.
 - **`category: closed`** is a special category convention (see
   `app/knowledge/files/nahariya/closed.md` for the live example) for
   businesses known to no longer exist/operate. The system prompt is

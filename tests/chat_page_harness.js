@@ -1,7 +1,7 @@
 // Runs a chat page's own <script> against a minimal DOM and a fake server, for
 // tests/test_chat_pages.py. Plain Node, no packages.
 //
-// stdin: {script, action, outcome}. `action` is "note", "like" or "dislike";
+// stdin: {script, action, outcome, answer}. `answer` is the bot's reply. `action` is "note", "like" or "dislike";
 // `outcome` is the HTTP status that POST /notes returns, or "network-failure".
 // stdout: what the visitor sees afterwards, and the body the page sent.
 "use strict";
@@ -64,12 +64,12 @@ function reply(status, body) {
   };
 }
 
-async function main({ script, action, outcome }) {
+async function main({ script, action, outcome, answer }) {
   const byId = { chat: new Element("div"), question: new Element("textarea"), send: new Element("button") };
   const notes = [];
   async function fetch(url, options) {
     if (url.endsWith("/ask")) {
-      return reply(200, { text: "answer", found_in_kb: true, conversation_id: 7, session_id: "s" });
+      return reply(200, { text: answer, found_in_kb: true, conversation_id: 7, session_id: "s" });
     }
     if (url !== "/notes" || options.method !== "POST") throw new Error("unexpected request: " + url);
     notes.push(JSON.parse(options.body));
@@ -89,6 +89,13 @@ async function main({ script, action, outcome }) {
   const actions = byId.chat.byClass("note-actions");
   const row = actions.parent;
 
+  const markup = (e) => {
+    const inner = e.text + e.children.map(markup).join("");
+    if (e.tag === "a") return `<a ${e.href}>${inner}</a>`;
+    return e.tag === "strong" ? `<b>${inner}</b>` : inner;
+  };
+  const bubble = markup(row.byClass("bubble"));
+
   let maxLength = null;
   if (action === "note") {
     await actions.button("💬 יש לך הערה?").click();
@@ -103,6 +110,7 @@ async function main({ script, action, outcome }) {
 
   const box = row.all().find((e) => e.className === "note-box");
   return {
+    bubble,
     notes,
     maxLength,
     box: box ? box.textContent : null,

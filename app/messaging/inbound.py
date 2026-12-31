@@ -4,6 +4,7 @@ request down to an InboundMessage.
 """
 
 import logging
+import re
 
 from fastapi import HTTPException
 
@@ -42,6 +43,27 @@ def _neutralize_landmarks(text: str) -> str:
     return text
 
 
+# One MarkdownFileSource._format_entry()-rendered entry of category "hotels".
+_ENTRY_START_RE = re.compile(r"^(?=### )", re.MULTILINE)
+_HOTELS_ENTRY_RE = re.compile(r"### [^\n]*\n[^\n]*\bcategory:\s*hotels\b")
+
+
+def _adapt_to_tenant(text: str, mode: PresentationMode) -> str:
+    """The list of places to stay is for the general public site only: a
+    hotel's own bot must not send its guests to competitors. On the public
+    site that list keeps every hotel's real name, while elsewhere "near
+    Hotel H34" becomes "near the city centre"."""
+    website = mode == PresentationMode.website
+    parts = []
+    for entry in _ENTRY_START_RE.split(text):
+        if _HOTELS_ENTRY_RE.match(entry):
+            if website:
+                parts.append(entry)
+        else:
+            parts.append(_neutralize_landmarks(entry) if website else entry)
+    return "".join(parts)
+
+
 def gather_context(hotel: HotelSettings) -> tuple[str, str]:
     """Merge knowledge-base context across ALL of the hotel's region tags
     (see HotelRegionTag), not just the first match — a hotel's tag list
@@ -65,11 +87,10 @@ def gather_context(hotel: HotelSettings) -> tuple[str, str]:
     parts = []
     for tag in tags:
         text = _markdown_source.get_context(hotel.hotel_id, tag)
+        text = _adapt_to_tenant(text, hotel.presentation_mode).strip()
         if text:
             parts.append(f"## Region: {tag}\n{text}")
     combined_context = "\n\n".join(parts)
-    if hotel.presentation_mode == PresentationMode.website:
-        combined_context = _neutralize_landmarks(combined_context)
     region_label = ",".join(tags)[:64]
     return region_label, combined_context
 
