@@ -41,3 +41,14 @@ def test_instructs_recency_caveat_for_unconfirmed_businesses():
     prompt = build_system_prompt()
     assert "updated date" in prompt
     assert "verify it is still open" in prompt
+
+
+def test_only_the_public_site_is_told_it_is_not_a_hotel():
+    # Bug report: the public site said it had no list "מטעם המלון".
+    website = build_system_prompt(PresentationMode.website)
+    assert "do not belong to, work for, or speak for any hotel" in website
+    assert "between the city centre" in website
+    for mode in (PresentationMode.hotel, PresentationMode.hotel_demo):
+        prompt = build_system_prompt(mode)
+        assert "independent local guide" not in prompt
+        assert "between the hotel and" in prompt
