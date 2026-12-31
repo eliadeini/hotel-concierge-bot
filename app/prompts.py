@@ -2,6 +2,9 @@
 
 from app.models.hotel_settings import PresentationMode
 
+# Also shown on the About, privacy, terms, and accessibility pages (app/ui/).
+CONTACT_EMAIL = "eeini1983@gmail.com"
+
 _BASE_PROMPT = """\
 You are a friendly and helpful local concierge. Guests ask you about \
 restaurants, attractions, trips, and activities in the area, and you give \
@@ -148,7 +151,7 @@ found_in_kb and message_type describe only that latest reply.
 15. Guests may recommend a place or activity of their own. List it in \
 guest_recommendations and thank them warmly in your reply. Do not search the \
 web for it unless they also ask a question, and do not claim that it was \
-verified or added to our recommendations.
+verified or added to our recommendations.{add_business}
 """
 
 # The "front desk" framing only makes sense for an actual hotel tenant — the
@@ -165,6 +168,7 @@ _MODE_PHRASES = {
         "starting_point": "the hotel",
         "identity": "",
         "elsewhere": "",
+        "add_business": "",
     },
     PresentationMode.hotel_demo: {
         "recommendation_source": "the hotel",
@@ -173,6 +177,7 @@ _MODE_PHRASES = {
         "starting_point": "the hotel",
         "identity": "",
         "elsewhere": "",
+        "add_business": "",
     },
     PresentationMode.website: {
         "recommendation_source": "us",
@@ -201,6 +206,15 @@ _MODE_PHRASES = {
             "Do not search the web for either. Day trips within northern "
             "Israel, and practical questions about getting here from "
             "elsewhere, are normal requests. "
+        ),
+        "add_business": (
+            " If the guest asks how to add a business or place to this guide, "
+            "or how to update or remove one, tell them to email "
+            f"{CONTACT_EMAIL} with its name, address, phone number, opening "
+            "hours, and a short description. You cannot receive, check, or "
+            "forward such details yourself, so never offer to, and never "
+            "promise that the place will be included. Do not search the web "
+            "for this, and set message_type to small_talk."
         ),
     },
 }

@@ -1,5 +1,6 @@
 from app.models.hotel_settings import PresentationMode
-from app.prompts import build_system_prompt
+from app.prompts import CONTACT_EMAIL, build_system_prompt
+from app.ui.strings import ABOUT_STRINGS
 
 
 def test_website_mode_never_mentions_front_desk():
@@ -62,3 +63,13 @@ def test_only_the_public_site_answers_best_city_with_local_pride():
     assert "Day trips within northern Israel" in website
     for mode in (PresentationMode.hotel, PresentationMode.hotel_demo):
         assert "with local pride" not in build_system_prompt(mode)
+
+
+def test_only_the_public_site_gives_an_email_for_adding_a_business():
+    # Bug report: asked how to add a business, the bot said to send the
+    # details in the chat and that it would check them.
+    website = build_system_prompt(PresentationMode.website)
+    assert f"email {CONTACT_EMAIL}" in website
+    assert CONTACT_EMAIL in ABOUT_STRINGS["he"]["personal_html"]
+    for mode in (PresentationMode.hotel, PresentationMode.hotel_demo):
+        assert CONTACT_EMAIL not in build_system_prompt(mode)
