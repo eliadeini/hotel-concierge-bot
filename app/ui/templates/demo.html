@@ -367,8 +367,13 @@
   // Also matches the reversed (https://url)[label] order as a fallback —
   // the model is instructed to always use [label](url), but that's a
   // prompt, not a guarantee, so both orders are handled defensively.
-  const LINK_RE =
-    /\[([^\[\]]+)\]\((https?:\/\/[^\s()]+)\)|\((https?:\/\/[^\s()]+)\)\[([^\[\]]+)\]/g;
+  // Email addresses become links too, written as [label](mailto:address) or
+  // on their own.
+  const EMAIL = String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`;
+  const URL_PART = String.raw`\((https?:\/\/[^\s()]+|mailto:${EMAIL})\)`;
+  const LABEL_PART = String.raw`\[([^\[\]]+)\]`;
+  const LINK_RE = new RegExp(
+    `${LABEL_PART}${URL_PART}|${URL_PART}${LABEL_PART}|(${EMAIL})`, "g");
 
   // Shows the model's markdown-style **bold** as bold text, links included.
   function appendRichText(container, text) {
@@ -393,12 +398,14 @@
       if (match.index > lastIndex) {
         container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
       }
-      const label = match[1] !== undefined ? match[1] : match[4];
-      const url = match[1] !== undefined ? match[2] : match[3];
+      const label = match[1] ?? match[4] ?? match[5];
+      const url = match[2] ?? match[3] ?? `mailto:${match[5]}`;
       const a = document.createElement("a");
       a.href = url;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
+      if (!url.startsWith("mailto:")) {
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+      }
       a.textContent = label;
       container.appendChild(a);
       lastIndex = match.index + match[0].length;
