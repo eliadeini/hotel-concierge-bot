@@ -1,3 +1,5 @@
+import pytest
+
 from app.messaging import inbound
 from app.models.hotel_region_tag import HotelRegionTag
 from app.models.hotel_settings import AIEngineType, HotelSettings, PresentationMode
@@ -58,3 +60,32 @@ def test_gather_context_leaves_hotel_demo_mode_untouched(db, monkeypatch):
     _, context = inbound.gather_context(hotel)
 
     assert "ממלון H34" in context
+
+
+HOTELS_CONTEXT = (
+    "### סושי\ncategory: restaurants | region: נהריה\nכ-2 דקות ממלון H34\n\n"
+    "### H34 (מלון בוטיק)\ncategory: hotels | region: נהריה\nמלון H34 מול הים\n\n"
+    "### Sea Life\ncategory: hotels | region: נהריה\nמלון ספא\n\n"
+    "### ארומה\ncategory: cafes | region: נהריה\nבית קפה"
+)
+
+
+def test_public_site_lists_hotels_by_their_real_names(db, monkeypatch):
+    hotel = add_hotel(db, "public", presentation_mode=PresentationMode.website)
+    monkeypatch.setattr(inbound, "_markdown_source", FakeKnowledgeSource(context=HOTELS_CONTEXT))
+
+    _, context = inbound.gather_context(hotel)
+
+    assert "מלון H34 מול הים" in context and "Sea Life" in context
+    assert "כ-2 דקות ממרכז העיר" in context
+
+
+@pytest.mark.parametrize("mode", [PresentationMode.hotel, PresentationMode.hotel_demo])
+def test_hotel_bot_never_sees_other_hotels(db, monkeypatch, mode):
+    hotel = add_hotel(db, "some-hotel", presentation_mode=mode)
+    monkeypatch.setattr(inbound, "_markdown_source", FakeKnowledgeSource(context=HOTELS_CONTEXT))
+
+    _, context = inbound.gather_context(hotel)
+
+    assert "category: hotels" not in context and "Sea Life" not in context
+    assert "ממלון H34" in context and "ארומה" in context

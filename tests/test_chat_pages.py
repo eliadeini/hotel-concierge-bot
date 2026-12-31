@@ -21,11 +21,11 @@ pytestmark = [
 ]
 
 
-def _run(client, path, action, outcome):
+def _run(client, path, action, outcome, answer="answer"):
     [script] = re.findall(r"<script>(.*?)</script>", client.get(path).text, re.DOTALL)
     result = subprocess.run(
         [NODE, str(HARNESS)],
-        input=json.dumps({"script": script, "action": action, "outcome": outcome}),
+        input=json.dumps({"script": script, "action": action, "outcome": outcome, "answer": answer}),
         capture_output=True, encoding="utf-8", timeout=30,
     )
     assert result.returncode == 0, result.stderr
@@ -42,6 +42,18 @@ def test_written_note(client, path, outcome, shown):
     assert result["box"] == shown
     assert (THANKS in result["page"]) == (outcome == 200)
     assert result["maxLength"] == 1000
+
+
+@pytest.mark.parametrize("answer,shown", [
+    ("- **ASH** — בשר\n- **רובן (Ruben)** — המבורגר", "- <b>ASH</b> — בשר\n- <b>רובן (Ruben)</b> — המבורגר"),
+    ("**[H34](https://hotelh34.com/)** מול הים", "<b><a https://hotelh34.com/>H34</a></b> מול הים"),
+    ("[**H34**](https://hotelh34.com/)", "<b><a https://hotelh34.com/>H34</a></b>"),
+    ("[H34](https://hotelh34.com/) ליד **הים**", "<a https://hotelh34.com/>H34</a> ליד <b>הים</b>"),
+    ("**<img src=x onerror=alert(1)>**", "<b><img src=x onerror=alert(1)></b>"),  # as text, not a tag
+    ("2 ** 3 ** 4 ו-**לא סגור", "2 ** 3 ** 4 ו-**לא סגור"),
+])
+def test_bold_and_links_in_an_answer(client, path, answer, shown):
+    assert _run(client, path, "like", 200, answer)["bubble"] == shown
 
 
 @pytest.mark.parametrize("sentiment", ["like", "dislike"])

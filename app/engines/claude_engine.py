@@ -30,7 +30,7 @@ from app.engines.base import (
 # json_schema response format.
 _REPLY_TOOL = {
     "name": "concierge_reply",
-    "description": "Deliver the final reply to the hotel guest.",
+    "description": "Deliver the final reply to the guest.",
     "input_schema": {
         "type": "object",
         "properties": {

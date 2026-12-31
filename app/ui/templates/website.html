@@ -368,7 +368,22 @@
   const LINK_RE =
     /\[([^\[\]]+)\]\((https?:\/\/[^\s()]+)\)|\((https?:\/\/[^\s()]+)\)\[([^\[\]]+)\]/g;
 
+  // Shows the model's markdown-style **bold** as bold text, links included.
   function appendRichText(container, text) {
+    text = text.replace(/\[\*\*([^\[\]*]+)\*\*\](\([^\s()]+\))/g, "**[$1]$2**");
+    // Splitting on a pattern with a group puts the bold parts at odd places.
+    text.split(/\*\*(\S(?:[^\n]*?\S)?)\*\*/).forEach((part, i) => {
+      if (i % 2 === 0) {
+        appendLinks(container, part);
+      } else {
+        const strong = document.createElement("strong");
+        appendLinks(strong, part);
+        container.appendChild(strong);
+      }
+    });
+  }
+
+  function appendLinks(container, text) {
     let lastIndex = 0;
     let match;
     LINK_RE.lastIndex = 0;
