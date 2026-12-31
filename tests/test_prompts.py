@@ -52,3 +52,13 @@ def test_only_the_public_site_is_told_it_is_not_a_hotel():
         prompt = build_system_prompt(mode)
         assert "independent local guide" not in prompt
         assert "between the hotel and" in prompt
+
+
+def test_only_the_public_site_answers_best_city_with_local_pride():
+    # Bug report: "which city is the best in the world?" got a web search and
+    # a serious answer about Melbourne.
+    website = build_system_prompt(PresentationMode.website)
+    assert "with local pride" in website
+    assert "Day trips within northern Israel" in website
+    for mode in (PresentationMode.hotel, PresentationMode.hotel_demo):
+        assert "with local pride" not in build_system_prompt(mode)
