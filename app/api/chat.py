@@ -212,8 +212,13 @@ def answer_question(
     used, and HTTPException 429/503 with a message for the visitor when a
     limit in app/ai_limits.py is reached."""
     engine = engine_factory(hotel_id, db)
+    # Gives the DB connection back to the pool; the next query takes one again.
+    # reserve_chat needs a connection of its own, so when many questions arrive
+    # together, holding this one can leave all of them waiting for each other.
+    db.commit()
     try:
-        with reserve_chat(db.get_bind(), hotel_id, visitor_key or session_key or "internal"):
+        visitor = visitor_key or session_key or "internal"
+        with reserve_chat(db.get_bind(), hotel_id, visitor, session_key):
             return _answer_question(
                 hotel_id, region, question, context, db, engine, session_key
             )
@@ -268,6 +273,7 @@ def _answer_question(
         question,
     )
 
+    db.commit()  # as above: no connection is held during the slow AI calls
     result = engine.ask(
         system_prompt=system_prompt,
         context=context,

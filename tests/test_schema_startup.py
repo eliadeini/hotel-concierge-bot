@@ -26,6 +26,7 @@ def test_two_processes_upgrade_existing_database_without_schema_race(tmp_path):
         table for table in Base.metadata.sorted_tables
         if table.name not in {
             "conversation_turn", "ai_usage_counter", "ai_request_lease", "recommendation",
+            "daily_usage",
         }
     ]
     Base.metadata.create_all(engine, tables=old_tables)
@@ -54,6 +55,7 @@ def test_two_processes_upgrade_existing_database_without_schema_race(tmp_path):
         inspector = inspect(engine)
         assert {
             "conversation_turn", "ai_usage_counter", "ai_request_lease", "recommendation",
+            "daily_usage",
         } <= set(inspector.get_table_names())
         assert {index["name"] for index in inspector.get_indexes("conversation_turn")} >= {
             "ix_conversation_turn_session_key", "ix_conversation_turn_created_at",

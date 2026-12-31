@@ -43,10 +43,16 @@ class Settings(BaseSettings):
     claude_model: str = "claude-haiku-4-5-20251001"
 
     # Shared admission limits for every paid channel, counted before AI I/O.
+    # A session is one chat; refreshing the page starts a new one, so this
+    # limit alone would stop nobody.
+    chat_per_session_per_minute: int = Field(default=10, ge=1)
+    chat_per_session_per_day: int = Field(default=40, ge=1)
     # Visitors are keyed by the server-resolved peer IP on public web routes
-    # (IPv6 by /64 network), see app/ai_limits.py::web_visitor_key.
-    chat_per_visitor_per_minute: int = Field(default=10, ge=1)
-    chat_per_visitor_per_day: int = Field(default=40, ge=1)
+    # (IPv6 by /64 network), see app/ai_limits.py::web_visitor_key. Higher than
+    # the session limits because a household, or many customers of a mobile
+    # carrier, share one address.
+    chat_per_visitor_per_minute: int = Field(default=30, ge=1)
+    chat_per_visitor_per_day: int = Field(default=200, ge=1)
     chat_per_hotel_per_day: int = Field(default=500, ge=1)
     chat_global_per_day: int = Field(default=2000, ge=1)
     # Reactions and notes together. Keeps them from filling the disk.
@@ -63,7 +69,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
-    chat_max_concurrent: int = Field(default=4, ge=1, le=32)
+    chat_max_concurrent: int = Field(default=10, ge=1, le=32)
     ai_call_timeout_seconds: float = Field(default=30, gt=0, le=120)
     ai_max_output_tokens: int = Field(default=4096, ge=512, le=8192)
     ai_max_search_calls: int = Field(default=2, ge=1, le=5)

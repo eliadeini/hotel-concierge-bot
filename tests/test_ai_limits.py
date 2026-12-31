@@ -1,4 +1,5 @@
 import asyncio
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Barrier, Event
@@ -9,14 +10,16 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app import ai_limits
+from app import ai_limits, recommendations
 from app.ai_limits import ChatLimitExceeded, reserve_chat
-from app.api.chat import get_engine_factory, get_knowledge_source
+from app.api.chat import answer_question, get_engine_factory, get_knowledge_source
 from app.config import settings
 from app.db import _make_engine, init_db
 from app.main import app
 from app.messaging import inbound
-from app.models import AIEngineType, AIRequestLease, AIUsageCounter, HotelSettings
+from app.models import (
+    AIEngineType, AIRequestLease, AIUsageCounter, ConversationLog, HotelSettings, UserNote,
+)
 from app.ui import routes as ui_routes
 from tests.conftest import ADMIN_HEADERS, FakeEngine, FakeKnowledgeSource, FakeMessagingProvider
 
@@ -157,6 +160,57 @@ def test_parallel_admission_cannot_exceed_shared_capacity(shared_engine, monkeyp
         assert not list(db.scalars(select(AIRequestLease)))
 
 
+def test_no_connection_is_held_while_waiting(shared_engine, monkeypatch):
+    """Otherwise a burst of visitors uses up the pool and they all get errors."""
+    held = []
+    reserve, fake = ai_limits._reserve, FakeEngine()
+    ask = fake.ask
+
+    def spy(name, call):
+        def wrapper(*args, **kwargs):
+            held.append((name, shared_engine.pool.checkedout()))
+            return call(*args, **kwargs)
+        return wrapper
+
+    monkeypatch.setattr(ai_limits, "_reserve", spy("reserve", reserve))
+    monkeypatch.setattr(fake, "ask", spy("ask", ask))
+    monkeypatch.setattr(fake, "review", spy("review", fake.review))
+    with Session(shared_engine, autoflush=False, expire_on_commit=False) as db:
+        db.add(HotelSettings(hotel_id="h1", ai_engine=AIEngineType.openai))
+        db.commit()
+
+        def engine_factory(hotel_id, db):
+            assert db.scalar(select(HotelSettings.id)) is not None
+            return fake
+
+        answer_question("h1", "r", "hi", "", db, engine_factory, session_key="s")
+    assert held == [("reserve", 0), ("ask", 0), ("review", 0)]
+
+
+def test_no_connection_is_held_while_reading_a_note(shared_engine, monkeypatch):
+    held, fake = [], FakeEngine()
+
+    def extract(*args):
+        held.append(shared_engine.pool.checkedout())
+        return []
+
+    monkeypatch.setattr(fake, "extract_recommendations", extract)
+    monkeypatch.setattr(recommendations.engine_factory, "get_engine", lambda *args: fake)
+    monkeypatch.setattr(
+        recommendations, "SessionLocal",
+        lambda: Session(shared_engine, autoflush=False, expire_on_commit=False),
+    )
+    with Session(shared_engine) as db:
+        note = UserNote(channel="website", message="Try the cafe", conversation=ConversationLog(
+            hotel_id="h1", region="r", question="q", answer="a", found_in_kb=True, ai_engine="fake",
+        ))
+        db.add(note)
+        db.commit()
+        note_id = note.id
+    recommendations.collect_from_note(note_id, "web:a")
+    assert held == [0]
+
+
 def test_failure_releases_capacity_but_does_not_refund_paid_budget(shared_engine, monkeypatch):
     monkeypatch.setattr(settings, "chat_max_concurrent", 1)
     with pytest.raises(RuntimeError):
@@ -202,8 +256,8 @@ def test_web_visitor_key(host, expected):
 
 
 @pytest.mark.parametrize("question,phrase", [
-    ("אבא שלי לא נושם", "במקרה חירום"),
-    ("My father is not breathing", "In an emergency"),
+    ("איפה החוף?", "נסו שוב|נחזור לענות"),
+    ("Where is the beach?", "try again|be back"),
 ])
 @pytest.mark.parametrize("setting,limit,status", [
     ("chat_per_visitor_per_minute", 1, 429),
@@ -211,7 +265,7 @@ def test_web_visitor_key(host, expected):
     ("ai_monthly_budget_usd", 0, 429),
     ("chat_max_concurrent", 0, 503),
 ])
-def test_refusal_is_in_guest_language_with_emergency_numbers(
+def test_refusal_is_in_guest_language(
     client, monkeypatch, question, phrase, setting, limit, status
 ):
     monkeypatch.setattr(settings, setting, limit)
@@ -227,8 +281,8 @@ def test_refusal_is_in_guest_language_with_emergency_numbers(
     assert response.status_code == status
     assert "Retry-After" in response.headers  # the web pages rely on this marker
     detail = response.json()["detail"]
-    assert phrase in detail
-    assert all(number in detail for number in ("100", "101", "102"))
+    assert re.search(phrase, detail)
+    assert "101" not in detail
     assert len(fake.calls) == limit
 
 
@@ -252,5 +306,5 @@ def test_whatsapp_guest_gets_localized_refusal(db, monkeypatch):
     monkeypatch.setattr(inbound.engine_factory, "get_engine", lambda *args: fake)
     asyncio.run(inbound.process_inbound_message("wa-limit", "+972500000000", "איפה החוף?"))
     [(_, text)] = provider.sent
-    assert "במקרה חירום" in text and "101" in text
+    assert "הגענו למכסת השאלות" in text
     assert not fake.calls

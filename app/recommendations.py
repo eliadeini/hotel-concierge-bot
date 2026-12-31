@@ -59,6 +59,7 @@ def collect_from_note(note_id: int, visitor_key: str) -> None:
             return
         conversation = note.conversation
         engine = engine_factory.get_engine(conversation.hotel_id, db)
+        db.commit()  # holds no connection meanwhile, see answer_question()
         with reserve_chat(db.get_bind(), conversation.hotel_id, visitor_key):
             items = engine.extract_recommendations(
                 note.message, conversation.question, conversation.answer

@@ -18,6 +18,7 @@ from app.config import settings
 from app.engines.base import REVIEW_TIMEOUT_SECONDS
 from app.guardrails import is_hebrew
 from app.models.ai_usage import AIRequestLease, AIUsageCounter
+from app.models.daily_usage import DailyUsage
 
 logger = logging.getLogger(__name__)
 LOCK_KEY = "__admission_lock__"
@@ -36,9 +37,7 @@ class ChatLimitExceeded(Exception):
 
 
 def limit_message(question: str, exc: ChatLimitExceeded) -> str:
-    """What the visitor sees instead of an answer, in their own language.
-    Includes the emergency numbers: the blocked message may be an emergency,
-    and no model has read it."""
+    """What the visitor sees instead of an answer, in their own language."""
     if is_hebrew(question):
         if exc.status_code == 503:
             text = "יש כרגע עומס ולא הצלחתי לענות. נסו שוב בעוד רגע."
@@ -48,7 +47,7 @@ def limit_message(question: str, exc: ChatLimitExceeded) -> str:
             text = "הגענו למכסת השאלות החודשית. נחזור לענות בתחילת החודש הבא."
         else:
             text = "הגענו למכסת השאלות היומית. נסו שוב מחר."
-        return f"{text}\nבמקרה חירום התקשרו עכשיו: מד״א 101, משטרה 100, כיבוי והצלה 102."
+        return text
     if exc.status_code == 503:
         text = "I'm busy right now and couldn't answer. Please try again in a moment."
     elif exc.retry_after <= 60:
@@ -57,7 +56,7 @@ def limit_message(question: str, exc: ChatLimitExceeded) -> str:
         text = "The monthly question limit has been reached. I'll be back at the start of next month."
     else:
         text = "The daily question limit has been reached. Please try again tomorrow."
-    return f"{text}\nIn an emergency, call now: ambulance 101, police 100, fire and rescue 102."
+    return text
 
 
 def web_visitor_key(host: str | None) -> str:
@@ -168,18 +167,44 @@ def reserve_note(bind, visitor_key: str) -> None:
         raise ChatLimitExceeded("Notes are unavailable", 30, 503) from None
 
 
-def _reserve(bind, hotel_id: str, visitor_key: str) -> tuple[str, int]:
+def _record_usage(db: Session, now: datetime, visitor_key: str, session_day: str) -> None:
+    """Adds an admitted question to the day's totals. Call after _count, in
+    the same transaction: a chat counter that it has just started at 1 means
+    a new chat today. Visitors need a marker of their own, because reading a
+    written note uses the visitor's quota without being a question."""
+    day = int(now.timestamp()) // 86400 * 86400
+    usage = db.get(DailyUsage, now.date())
+    if usage is None:
+        usage = DailyUsage(day=now.date(), visitors=0, conversations=0, questions=0)
+        db.add(usage)
+    usage.questions += 1
+    marker = _private_key("asked_day", visitor_key)
+    if db.get(AIUsageCounter, (marker, day)) is None:
+        db.add(AIUsageCounter(scope_key=marker, window_start=day, count=1))
+        usage.visitors += 1
+    usage.conversations += db.get(AIUsageCounter, (session_day, day)).count == 1
+
+
+def _reserve(
+    bind, hotel_id: str, visitor_key: str, session_key: str | None = None
+) -> tuple[str, int]:
     now = _now()
     stamp = int(now.timestamp())
     minute, day = stamp // 60 * 60, stamp // 86400 * 86400
     month, next_month = _month(now)
     budget = round(settings.ai_monthly_budget_usd * 1_000_000)
-    limits = (
+    limits = [
         (_private_key("visitor_minute", visitor_key), minute, 60, settings.chat_per_visitor_per_minute),
         (_private_key("visitor_day", visitor_key), day, 86400, settings.chat_per_visitor_per_day),
         (_private_key("hotel_day", hotel_id), day, 86400, settings.chat_per_hotel_per_day),
         ("global_day", day, 86400, settings.chat_global_per_day),
-    )
+    ]
+    if session_key is not None:
+        session_day = _private_key("session_day", session_key)
+        limits += [
+            (_private_key("session_minute", session_key), minute, 60, settings.chat_per_session_per_minute),
+            (session_day, day, 86400, settings.chat_per_session_per_day),
+        ]
     with Session(bind=bind) as db, db.begin():
         # Covers the whole short admission transaction, including the
         # active-lease count. No transaction stays open during provider I/O.
@@ -204,6 +229,8 @@ def _reserve(bind, hotel_id: str, visitor_key: str) -> tuple[str, int]:
             logger.warning("Monthly AI budget reached: %.2f USD spent", spent / 1_000_000)
             raise ChatLimitExceeded("Chat request limit reached; please try again later", next_month - stamp)
         _count(db, limits, stamp)
+        if session_key is not None:
+            _record_usage(db, now, visitor_key, session_day)
         db.execute(
             delete(AIUsageCounter).where(
                 AIUsageCounter.scope_key.not_in((LOCK_KEY, COST_KEY, ALERT_KEY)),
@@ -220,9 +247,12 @@ def _reserve(bind, hotel_id: str, visitor_key: str) -> tuple[str, int]:
 
 
 @contextmanager
-def reserve_chat(bind, hotel_id: str, visitor_key: str):
+def reserve_chat(bind, hotel_id: str, visitor_key: str, session_key: str | None = None):
+    """Holds capacity for one paid question. `session_key` is the chat it was
+    asked in; without one (e.g. reading a note for recommendations) it has no
+    per-chat limit and is left out of the daily usage totals."""
     try:
-        lease_id, month = _reserve(bind, hotel_id, visitor_key)
+        lease_id, month = _reserve(bind, hotel_id, visitor_key, session_key)
     except SQLAlchemyError:
         # Fail closed: a broken counter must never enable unmetered paid calls.
         logger.warning("Chat admission database unavailable")

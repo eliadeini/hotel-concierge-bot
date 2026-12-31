@@ -139,13 +139,14 @@ against the real OpenAI model; it needs `OPENAI_API_KEY` and costs a little.
   (same, via Twilio; not currently live-configured)
 - `app/api/recommendations.py` — `GET /admin/recommendations` and
   `POST /admin/recommendations/{id}/status` (see "Guest recommendations" below)
+- `app/api/stats.py` — `GET /admin/stats` (see "Usage totals" below)
 - `app/recommendations.py` — stores places guests recommend, and exports them
 - `app/user_notes.py` — `submit_user_note()`, shared by every channel's
   note-submission path (today: `POST /notes` in `app/ui/routes.py`)
 - `app/models/` — `hotel_settings` (encrypted API keys), `conversation_log`
   (anonymous), plus `hotel_contact`, `hotel_region_tag`,
   `hotel_messaging_settings`, `hotel_web_page`, `message_rate_limit_counter`,
-  `guest_session`, `user_note`, `recommendation` (see `app/models/README.md`)
+  `guest_session`, `user_note`, `recommendation`, `daily_usage` (see `app/models/README.md`)
 - `app/security/crypto.py` — Fernet encryption; master key from env only
 
 ## Conversation memory and guardrails
@@ -168,7 +169,9 @@ provider. Counters and active-request leases are shared by all workers and
 survive restarts. Failed requests consume their daily reservation; a broken
 quota database blocks paid calls. Browser visitors are grouped by the
 server-resolved client IP (IPv6 by /64 network), across tenants and session
-IDs. Requests for an unknown hotel use no quota. Raw IPs are not
+IDs, because a page refresh starts a new session. That limit is high, since a
+household or a mobile carrier's customers can share one address; a lower limit
+applies to each session. Requests for an unknown hotel use no quota. Raw IPs are not
 stored in the quota tables. Untrusted `X-Forwarded-For` headers are not read by
 application code; keep uvicorn's trusted proxy configuration restricted to
 the local Apache proxy.
@@ -177,15 +180,17 @@ Defaults (all configurable through environment variables):
 
 | Setting | Default |
 | --- | --- |
-| `CHAT_PER_VISITOR_PER_MINUTE` | 10 |
-| `CHAT_PER_VISITOR_PER_DAY` | 40 |
+| `CHAT_PER_SESSION_PER_MINUTE` | 10 |
+| `CHAT_PER_SESSION_PER_DAY` | 40 |
+| `CHAT_PER_VISITOR_PER_MINUTE` | 30 (per IP address) |
+| `CHAT_PER_VISITOR_PER_DAY` | 200 (per IP address) |
 | `CHAT_PER_HOTEL_PER_DAY` | 500 |
 | `CHAT_GLOBAL_PER_DAY` | 2000 |
 | `NOTES_PER_VISITOR_PER_DAY` | 80 (reactions and notes) |
 | `NOTES_GLOBAL_PER_DAY` | 2000 |
 | `AI_MONTHLY_BUDGET_USD` | 30 |
 | `BUDGET_ALERT_PERCENT` | 80 |
-| `CHAT_MAX_CONCURRENT` | 4 |
+| `CHAT_MAX_CONCURRENT` | 10 |
 | `AI_CALL_TIMEOUT_SECONDS` | 30 |
 | `AI_MAX_OUTPUT_TOKENS` | 4096 |
 | `AI_MAX_SEARCH_CALLS` | 2 per OpenAI answer call |
@@ -208,7 +213,7 @@ question. Send yourself a test with `python -m app.budget_alert`.
 Quota responses use HTTP 429, and
 capacity/database failures use HTTP 503, with `Retry-After`. Their `detail` is
 shown to the visitor on the web pages and WhatsApp: a short explanation in
-Hebrew or English plus the emergency numbers. Active leases
+Hebrew or English. Active leases
 are released on success or failure and expire after a crashed worker. Old
 counter windows are pruned during later successful admissions. Automatic
 provider retries are disabled. There can be at most four answer calls and
@@ -227,6 +232,19 @@ engine interface. Each provider call has a total deadline, including a
 10-second deadline for content review. Review failure remains fail-open.
 At startup, schema creation is serialized in SQLite so concurrent uvicorn
 workers can safely upgrade an existing database.
+
+## Usage totals
+
+`GET /admin/stats` (same `X-Admin-Token`) shows how many visitors, chats and
+questions there were each day (UTC), from the `daily_usage` table. It holds
+totals only, no identifiers. Refused questions are not counted; your own tests
+are.
+
+- **Visitors** are different IP addresses, so a household counts once. Someone
+  who returns on another day counts again: say "about 50 visitors a day", never
+  add the days up into a number of users.
+- **Chats** are sessions in which something was asked. A page refresh starts a
+  new one, and one that runs past midnight UTC counts on both days.
 
 ## Guest notes
 

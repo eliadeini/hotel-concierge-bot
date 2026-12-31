@@ -285,6 +285,17 @@
     cursor: pointer;
   }
 
+  #chat-notice {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0 16px 8px;
+    text-align: center;
+    font-size: 12px;
+    background: #F0F0F0;
+    color: #4a5a62;
+  }
+  #chat-notice a { color: inherit; }
+
   footer {
     flex: 0 0 auto;
     text-align: center;
@@ -315,9 +326,10 @@
 
   <div id="input-bar">
     <label for="question" class="visually-hidden">הקלד/י הודעה</label>
-    <textarea id="question" maxlength="1000" rows="1" placeholder="הקלד/י הודעה..." dir="auto"></textarea>
+    <textarea id="question" aria-describedby="chat-notice" maxlength="1000" rows="1" placeholder="הקלד/י הודעה..." dir="auto"></textarea>
     <button id="send" aria-label="שלח הודעה" title="שלח">➤</button>
   </div>
+  <p id="chat-notice" dir="auto">השיחה נשמרת. אל תכתבו פרטים אישיים שלא תרצו לשתף. <a href="/privacy">מדיניות פרטיות</a></p>
 </main>
 
 <footer>
@@ -547,8 +559,7 @@
         const limit = response.headers.has("Retry-After")
           ? await response.json().catch(() => null)
           : null;
-        const errRow = appendBubble((limit && limit.detail) || "שגיאה: לא הצלחתי לקבל תשובה כרגע.", "in");
-        appendMeta(errRow, false);
+        appendBubble((limit && limit.detail) || "שגיאה: לא הצלחתי לקבל תשובה כרגע.", "in");
       } else {
         const data = await response.json();
         sessionId = data.session_id;
@@ -558,8 +569,7 @@
       }
     } catch (err) {
       typingRow.remove();
-      const errRow = appendBubble("שגיאת רשת — לא הצלחתי להתחבר לשרת.", "in");
-      appendMeta(errRow, false);
+      appendBubble("שגיאת רשת — לא הצלחתי להתחבר לשרת.", "in");
     } finally {
       questionInput.disabled = false;
       sendButton.disabled = false;

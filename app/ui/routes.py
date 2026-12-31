@@ -132,6 +132,7 @@ def _render_website_page(
         .replace("__PLACEHOLDER__", ui["placeholder"])
         .replace("__SEND_ARIA_LABEL__", ui["send_aria_label"])
         .replace("__SEND_TITLE__", ui["send_title"])
+        .replace("__CHAT_NOTICE__", ui["chat_notice"])
         .replace("__ERROR_NO_ANSWER__", ui["error_no_answer"])
         .replace("__ERROR_NETWORK__", ui["error_network"])
         .replace("__FOOTER_ACCESSIBILITY__", ui["footer_accessibility"])
