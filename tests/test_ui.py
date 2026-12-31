@@ -66,6 +66,20 @@ def test_nahariya_chatbot_page_lang_en(client):
     assert "חלון לצפון" not in response.text
 
 
+@pytest.mark.parametrize(
+    "path, notice",
+    [
+        ("/demo", "השיחה נשמרת. אל תכתבו פרטים אישיים"),
+        ("/chatbot/nahariya", "השיחה נשמרת. אל תכתבו פרטים אישיים"),
+        ("/chatbot/nahariya?lang=en", "This chat is saved."),
+    ],
+)
+def test_chat_pages_say_the_chat_is_saved(client, path, notice):
+    page = client.get(path).text
+    assert notice in page
+    assert "__CHAT_NOTICE__" not in page
+
+
 def test_nahariya_chatbot_page_links_to_about(client):
     response = client.get("/chatbot/nahariya")
     assert '/about?lang=he' in response.text
@@ -126,6 +140,11 @@ def test_privacy_page_serves_html(client):
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
     assert "מדיניות פרטיות" in response.text
+
+
+@pytest.mark.parametrize("path", ["/privacy", "/terms", "/accessibility"])
+def test_hebrew_info_pages_read_right_to_left(client, path):
+    assert '<html lang="he" dir="rtl">' in client.get(path).text
 
 
 def test_terms_page_serves_html(client):

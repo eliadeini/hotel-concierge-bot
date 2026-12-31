@@ -16,7 +16,7 @@ from app.db import get_db
 from app.engines import factory
 from app.engines.base import AIEngine, ChatTurn, EngineResponse
 from app.engines.factory import UnknownHotelError
-from app.guardrails import MAX_QUESTION_LENGTH, guard_reply, review_reply
+from app.guardrails import MAX_QUESTION_LENGTH, guard_reply, is_hebrew, review_reply
 from app.knowledge.base import KnowledgeSource
 from app.knowledge.hotel_skill import read_hotel_skill
 from app.knowledge.markdown_source import MarkdownFileSource
@@ -87,9 +87,16 @@ def _name_variants(name: str) -> list[str]:
     """"Sogo (Kosher Bistro Bar)" pairs a proper name with a parenthetical
     description — a reply is far more likely to say just "Sogo" than repeat
     the whole parenthetical, so both the full name and the part before any
-    " (" are checked."""
+    " (" are checked. " / " separates spellings of one name, as in
+    "קרלטון / Carlton (מלון)"."""
     base, sep, _ = name.partition(" (")
-    return [name] if not sep else [name, base]
+    names = [part.strip() for part in base.split(" / ") if part.strip()]
+    return [name, *names] if sep or len(names) > 1 else [name]
+
+
+def _name_start(variant: str) -> str:
+    """Hebrew attaches words such as "in" and "and" to the name: בקרלטון."""
+    return r"\b[ובהלמשכ]{0,3}" if is_hebrew(variant[:1]) else r"\b"
 
 
 def _closed_business_patterns(context: str) -> list[tuple[str, re.Pattern]]:
@@ -104,7 +111,7 @@ def _closed_business_patterns(context: str) -> list[tuple[str, re.Pattern]]:
             found.append((name, variant))
     found.sort(key=lambda item: len(item[1]), reverse=True)
     return [
-        (name, re.compile(r"\b" + re.escape(variant) + r"\b", re.IGNORECASE))
+        (name, re.compile(_name_start(variant) + re.escape(variant) + r"\b", re.IGNORECASE))
         for name, variant in found
     ]
 
@@ -114,6 +121,32 @@ def _find_closed_mention(text: str, patterns: list[tuple[str, re.Pattern]]) -> s
         if pattern.search(text):
             return name
     return None
+
+
+# "It has closed", but not "closed on Saturdays", "not closed" or "סגור בשבת".
+_SAYS_CLOSED_RE = re.compile(
+    r"(?<!לא )\bנסגר(?:ה|ו)?\b(?! (?:בשעה|בשבת|ב-?\d))|\b(?:לא|אינו|אינה) (?:פעיל|פועל|קיי)"
+    r"|\b(?:has|have) (?:since |now |permanently )?closed\b(?! (?:on|at|for)\b)"
+    r"|\bclosed down\b|\bpermanently closed\b|\bno longer (?:open|operat|in business|exist)",
+    re.IGNORECASE,
+)
+
+
+def _without_closure_answers(
+    text: str, asked: str, patterns: list[tuple[str, re.Pattern]]
+) -> str:
+    """`text` without the sentences that tell the guest that a place they
+    asked about has closed: the only mentions of a closed place that are
+    allowed. A sentence that also names another closed place stays in."""
+    asked_names = {name for name, pattern in patterns if pattern.search(asked)}
+    if not asked_names:
+        return text
+
+    def is_allowed(sentence: str) -> bool:
+        named = {name for name, pattern in patterns if pattern.search(sentence)}
+        return bool(named) and named <= asked_names and bool(_SAYS_CLOSED_RE.search(sentence))
+
+    return " ".join(s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if not is_allowed(s))
 
 
 _WHITESPACE_RUN_RE = re.compile(r"[ \t]{2,}")
@@ -133,7 +166,9 @@ _CLOSED_BUSINESS_CORRECTION = (
     'base explicitly marks as closed. Write your complete reply again from '
     'scratch without mentioning "{name}" anywhere — if another place '
     "genuinely fits what the guest asked, recommend that instead; otherwise "
-    "simply leave it out and answer per rule 3 as normal. Do not refer to "
+    "simply leave it out and answer per rule 3 as normal. The one exception: "
+    'if the guest asked about "{name}", say in one plain sentence that to the '
+    "best of your knowledge it has closed. Do not refer to "
     "this correction, or to a previous answer having been changed, anywhere "
     "in your reply. This instruction is in English, but your reply itself "
     "must still be in the same language as the guest's original question "
@@ -158,12 +193,15 @@ def _guard_against_closed_business(
     Bar", which closed.md explicitly forbids). Re-checks the model's draft
     against every closed-business name actually present in `context` and,
     if one leaked through, retries once with an explicit correction before
-    falling back to redaction."""
+    falling back to redaction. Telling a guest who asked about the place that
+    it has closed is not a leak."""
     patterns = _closed_business_patterns(context)
     if not patterns:
         return result
 
-    leaked = _find_closed_mention(result.text, patterns)
+    # Earlier questions too, for a follow-up such as "are you sure?".
+    asked = "\n".join([*(turn.question for turn in history), question])
+    leaked = _find_closed_mention(_without_closure_answers(result.text, asked, patterns), patterns)
     if leaked is None:
         return result
 
@@ -176,7 +214,9 @@ def _guard_against_closed_business(
         system_prompt=corrected_prompt, context=context, question=question, history=history
     )
 
-    leaked_again = _find_closed_mention(result.text, patterns)
+    leaked_again = _find_closed_mention(
+        _without_closure_answers(result.text, asked, patterns), patterns
+    )
     if leaked_again is None:
         return result
 
@@ -212,8 +252,13 @@ def answer_question(
     used, and HTTPException 429/503 with a message for the visitor when a
     limit in app/ai_limits.py is reached."""
     engine = engine_factory(hotel_id, db)
+    # Gives the DB connection back to the pool; the next query takes one again.
+    # reserve_chat needs a connection of its own, so when many questions arrive
+    # together, holding this one can leave all of them waiting for each other.
+    db.commit()
     try:
-        with reserve_chat(db.get_bind(), hotel_id, visitor_key or session_key or "internal"):
+        visitor = visitor_key or session_key or "internal"
+        with reserve_chat(db.get_bind(), hotel_id, visitor, session_key):
             return _answer_question(
                 hotel_id, region, question, context, db, engine, session_key
             )
@@ -268,6 +313,7 @@ def _answer_question(
         question,
     )
 
+    db.commit()  # as above: no connection is held during the slow AI calls
     result = engine.ask(
         system_prompt=system_prompt,
         context=context,

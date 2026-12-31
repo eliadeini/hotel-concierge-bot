@@ -280,6 +280,17 @@
     cursor: pointer;
   }
 
+  #chat-notice {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0 16px 8px;
+    text-align: center;
+    font-size: 12px;
+    background: var(--header-bg);
+    color: #4a4a45;
+  }
+  #chat-notice a { color: inherit; }
+
   footer {
     flex: 0 0 auto;
     text-align: center;
@@ -313,9 +324,10 @@
 
   <div id="input-bar">
     <label for="question" class="visually-hidden">__QUESTION_LABEL__</label>
-    <textarea id="question" maxlength="1000" rows="1" placeholder="__PLACEHOLDER__" dir="auto"></textarea>
+    <textarea id="question" aria-describedby="chat-notice" maxlength="1000" rows="1" placeholder="__PLACEHOLDER__" dir="auto"></textarea>
     <button id="send" aria-label="__SEND_ARIA_LABEL__" title="__SEND_TITLE__">➤</button>
   </div>
+  <p id="chat-notice" dir="auto">__CHAT_NOTICE__ <a href="/privacy">__FOOTER_PRIVACY__</a></p>
 </main>
 
 <footer>
@@ -545,8 +557,7 @@
         const limit = response.headers.has("Retry-After")
           ? await response.json().catch(() => null)
           : null;
-        const errRow = appendBubble((limit && limit.detail) || "__ERROR_NO_ANSWER__", "in");
-        appendMeta(errRow, false);
+        appendBubble((limit && limit.detail) || "__ERROR_NO_ANSWER__", "in");
       } else {
         const data = await response.json();
         sessionId = data.session_id;
@@ -556,8 +567,7 @@
       }
     } catch (err) {
       typingRow.remove();
-      const errRow = appendBubble("__ERROR_NETWORK__", "in");
-      appendMeta(errRow, false);
+      appendBubble("__ERROR_NETWORK__", "in");
     } finally {
       questionInput.disabled = false;
       sendButton.disabled = false;

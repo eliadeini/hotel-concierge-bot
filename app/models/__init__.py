@@ -1,6 +1,7 @@
 from app.models.conversation_log import ConversationLog
 from app.models.ai_usage import AIRequestLease, AIUsageCounter
 from app.models.conversation_turn import ConversationTurn
+from app.models.daily_usage import DailyUsage
 from app.models.guest_session import GuestFlowState, GuestSession, TripType
 from app.models.hotel_contact import HotelContact
 from app.models.hotel_messaging_settings import HotelMessagingSettings, MessagingProviderType
@@ -17,6 +18,7 @@ __all__ = [
     "AIEngineType",
     "ConversationLog",
     "ConversationTurn",
+    "DailyUsage",
     "GuestFlowState",
     "GuestSession",
     "HotelContact",

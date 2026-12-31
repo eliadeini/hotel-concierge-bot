@@ -4,7 +4,7 @@ keyed by language.
 Not hotel-specific content — that's HotelWebPage's display_name/tagline/
 page_title (app/models/hotel_web_page.py). UI_STRINGS is the shared UI copy
 around website.html: the input placeholder, accessibility label, send
-button, error messages, footer links, logo alt-text prefix, and the About
+button, saved-chat notice, error messages, footer links, logo alt-text prefix, and the About
 button's own label. Consumed by _render_website_page() in
 app/ui/routes.py. NAHARIYA_STRINGS is the fixed nahariya page's own
 bilingual brand name/tagline, consumed by nahariya_chatbot_page().
@@ -18,6 +18,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "placeholder": "הקלד/י שאלה...",
         "send_aria_label": "שלח הודעה",
         "send_title": "שלח",
+        "chat_notice": "השיחה נשמרת. אל תכתבו פרטים אישיים שלא תרצו לשתף.",
         "error_no_answer": "שגיאה: לא הצלחתי לקבל תשובה כרגע.",
         "error_network": "שגיאת רשת — לא הצלחתי להתחבר לשרת.",
         "footer_accessibility": "הצהרת נגישות",
@@ -31,6 +32,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "placeholder": "Type a question...",
         "send_aria_label": "Send message",
         "send_title": "Send",
+        "chat_notice": (
+            "This chat is saved. Please don't share personal details "
+            "you'd rather keep private."
+        ),
         "error_no_answer": "Error: couldn't get an answer right now.",
         "error_network": "Network error — couldn't connect to the server.",
         "footer_accessibility": "Accessibility Statement",
