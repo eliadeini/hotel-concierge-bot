@@ -96,6 +96,7 @@ def _render_website_page(
     ask_url: str,
     lang: str = DEFAULT_LANGUAGE,
     about_button_html: str = "",
+    bg_position: str = "center",
 ) -> str:
     """Fills _WEBSITE_TEMPLATE's __TOKEN__ placeholders via str.replace —
     not str.format, since the CSS is full of literal braces that would
@@ -124,6 +125,7 @@ def _render_website_page(
         .replace("__SITE_NAME__", site_name)
         .replace("__TAGLINE__", tagline)
         .replace("__BG_IMAGE_URL__", bg_image_url)
+        .replace("__BG_POSITION__", bg_position)
         .replace("__LOGO__", logo_html)
         .replace("__ASK_URL__", ask_url)
         .replace("__LANG__", lang)
@@ -217,6 +219,7 @@ def nahariya_chatbot_page(lang: str = "he") -> str:
         site_name=content["site_name"],
         tagline=content["tagline"],
         bg_image_url="/static/Nahariya-bg.png",
+        bg_position="center top",  # keeps the "Nahariya" sign in view on wide screens
         logo_html=f'<img src="/static/logo.png" alt="{logo_alt}" class="site-logo">',
         ask_url="/chatbot/nahariya/ask",
         lang=lang,

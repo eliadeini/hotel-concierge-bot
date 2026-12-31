@@ -137,8 +137,8 @@ CLASSIFICATION_PROPERTIES = {
 
 # The categories used in app/knowledge/files/.
 _CATEGORIES = [
-    "attractions", "bars", "beaches", "cafes", "cinemas", "events", "hotels",
-    "nearby-trips", "pizzerias", "restaurants", "shawarma-falafel",
+    "archaeology", "attractions", "bars", "beaches", "cafes", "cinemas",
+    "events", "hotels", "nearby-trips", "pizzerias", "restaurants", "shawarma-falafel",
     "shopping", "other",
 ]
 
